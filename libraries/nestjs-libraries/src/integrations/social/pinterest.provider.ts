@@ -47,6 +47,14 @@ type PinterestPendingData = {
 @Rules(
   'Pinterest requires at least one media, if posting a video, you must have two attachment, one for video, one for the cover picture, When posting a video, there can be only one, if posting images, there can be maximum 5'
 )
+// Trial-stage Pinterest apps may only create Pins in the API Sandbox
+// (api-sandbox.pinterest.com). Set PINTEREST_API_BASE to switch the data calls;
+// OAuth, profile and analytics stay on production. Unset once Standard access is granted.
+const PINTEREST_API = (
+  process.env.PINTEREST_API_BASE || 'https://api.pinterest.com'
+).replace(/\/$/, '');
+const PINTEREST_SANDBOX = PINTEREST_API.includes('api-sandbox');
+
 export class PinterestProvider
   extends SocialAbstract
   implements SocialProvider
@@ -262,14 +270,32 @@ export class PinterestProvider
 
   @Tool({ description: 'List of boards', dataSchema: [] })
   async boards(accessToken: string) {
-    const { items } = await (
-      await fetch('https://api.pinterest.com/v5/boards?page_size=250', {
+    let { items } = await (
+      await fetch(`${PINTEREST_API}/v5/boards?page_size=250`, {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${accessToken}`,
         },
       })
     ).json();
+
+    // A fresh sandbox has no boards: create one so a Trial-stage demo can post.
+    if (PINTEREST_SANDBOX && !items?.length) {
+      await fetch(`${PINTEREST_API}/v5/boards`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ name: 'ViralGenHub sandbox board' }),
+      });
+      ({ items } = await (
+        await fetch(`${PINTEREST_API}/v5/boards?page_size=250`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${accessToken}` },
+        })
+      ).json());
+    }
 
     return (
       items?.map((item: any) => ({
@@ -297,7 +323,7 @@ export class PinterestProvider
     // irreversible - a failure leaves only an orphaned media upload.
     if (findMp4) {
       const { upload_url, media_id, upload_parameters } = await (
-        await this.fetch('https://api.pinterest.com/v5/media', {
+        await this.fetch(`${PINTEREST_API}/v5/media`, {
           method: 'POST',
           body: JSON.stringify({
             media_type: 'video',
@@ -384,7 +410,7 @@ export class PinterestProvider
     try {
       mediafile = await (
         await this.fetch(
-          'https://api.pinterest.com/v5/media/' + pendingData.mediaId,
+          `${PINTEREST_API}/v5/media/` + pendingData.mediaId,
           {
             method: 'GET',
             headers: {
@@ -441,7 +467,7 @@ export class PinterestProvider
     const mapImages = (pendingData.imagePaths || []).map((path) => ({ path }));
 
     const { id: pId } = await (
-      await this.fetch('https://api.pinterest.com/v5/pins', {
+      await this.fetch(`${PINTEREST_API}/v5/pins`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
