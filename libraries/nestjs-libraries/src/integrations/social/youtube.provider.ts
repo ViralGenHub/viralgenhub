@@ -25,6 +25,12 @@ import { createReadStream, statSync } from 'fs';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import { setHeartbeatDetails } from '@gitroom/nestjs-libraries/temporal/temporal.heartbeat';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
+import {
+  checkYoutubeUpload,
+  recordYoutubeUsage,
+  youtubeQuotaConfig,
+} from '@gitroom/nestjs-libraries/integrations/social/youtube.quota';
 
 const clientAndYoutube = () => {
   const client = new google.auth.OAuth2({
@@ -586,6 +592,21 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   ): Promise<PostResponse[]> {
     const [firstPost, ...comments] = postDetails;
 
+    // Daily quota meter (grant of 7 Dec 2026): refuse BEFORE any upload starts,
+    // with a plain message, so a full day never produces a half-done upload.
+    const quotaOrg = (integration as any)?.organizationId as string | undefined;
+    if (quotaOrg) {
+      const exempt = (process.env.YT_EXEMPT_ORGS || '')
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .includes(quotaOrg);
+      const decision = await checkYoutubeUpload(ioRedis as any, quotaOrg, exempt);
+      if (!decision.ok) {
+        throw new BadBody(this.identifier, '{}', '{}', decision.message);
+      }
+    }
+
     const { settings }: { settings: YoutubeSettingsDto } = firstPost;
     const path = firstPost?.media?.[0]?.path!;
     const videoSize = await this.youtubeMediaSize(path);
@@ -711,6 +732,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     integration: Integration
   ): Promise<PendingCheckResponse> {
     let videoId = pendingData.videoId;
+    const alreadyCounted = !!pendingData.videoId;
 
     if (!videoId) {
       // ask the session for the truth before sending anything - a previous
@@ -816,6 +838,21 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
         }
       } else {
         videoId = probe.videoId;
+      }
+    }
+
+    // the video exists now: count it (once) against today's YouTube quota
+    if (!alreadyCounted) {
+      const org = (integration as any)?.organizationId as string | undefined;
+      const q = youtubeQuotaConfig();
+      const usage = await recordYoutubeUsage(ioRedis as any, org || 'unknown', {
+        uploads: 1,
+        units: q.uploadUnits + (pendingData.thumbnail ? q.thumbnailUnits : 0),
+      });
+      if (usage.alert) {
+        console.warn(
+          `[youtube-quota] ALERT: ${usage.uploads}/${q.dailyUploads} uploads, ${usage.units}/${q.dailyUnits} units used today (Pacific day)`
+        );
       }
     }
 
