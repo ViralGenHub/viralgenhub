@@ -8,6 +8,17 @@ export const SOURCE_URL = process.env.NEXT_PUBLIC_VERSION
 
 export const SourceFooter = () => (
   <div className="text-[12px] text-center opacity-70 py-[8px]">
+    ViralGenHub is owned and operated by Talkiru Communications Ltd (17019377) ·
+    open source (AGPL-3.0), originally forked from{' '}
+    <a
+      href="https://github.com/gitroomhq/postiz-app"
+      target="_blank"
+      rel="noreferrer"
+      className="underline"
+    >
+      Postiz
+    </a>{' '}
+    ·{' '}
     <a href={SOURCE_URL} target="_blank" rel="noreferrer" className="underline">
       Source code
     </a>{' '}
