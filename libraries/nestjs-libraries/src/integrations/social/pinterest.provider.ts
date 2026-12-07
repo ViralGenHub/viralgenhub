@@ -44,9 +44,6 @@ type PinterestPendingData = {
   confirmed?: boolean;
 };
 
-@Rules(
-  'Pinterest requires at least one media, if posting a video, you must have two attachment, one for video, one for the cover picture, When posting a video, there can be only one, if posting images, there can be maximum 5'
-)
 // Trial-stage Pinterest apps may only create Pins in the API Sandbox
 // (api-sandbox.pinterest.com). Set PINTEREST_API_BASE to switch the data calls;
 // OAuth, profile and analytics stay on production. Unset once Standard access is granted.
@@ -55,6 +52,9 @@ const PINTEREST_API = (
 ).replace(/\/$/, '');
 const PINTEREST_SANDBOX = PINTEREST_API.includes('api-sandbox');
 
+@Rules(
+  'Pinterest requires at least one media, if posting a video, you must have two attachment, one for video, one for the cover picture, When posting a video, there can be only one, if posting images, there can be maximum 5'
+)
 export class PinterestProvider
   extends SocialAbstract
   implements SocialProvider
