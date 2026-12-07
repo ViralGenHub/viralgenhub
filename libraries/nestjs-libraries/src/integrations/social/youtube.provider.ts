@@ -603,7 +603,12 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
         .includes(quotaOrg);
       const decision = await checkYoutubeUpload(ioRedis as any, quotaOrg, exempt);
       if (!decision.ok) {
-        throw new BadBody(this.identifier, '{}', '{}', decision.message);
+        throw new BadBody(
+          this.identifier,
+          '{}',
+          '{}',
+          (decision as { message: string }).message
+        );
       }
     }
 
