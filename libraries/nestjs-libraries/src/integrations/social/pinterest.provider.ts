@@ -46,11 +46,17 @@ type PinterestPendingData = {
 
 // Trial-stage Pinterest apps may only create Pins in the API Sandbox
 // (api-sandbox.pinterest.com). Set PINTEREST_API_BASE to switch the data calls;
-// OAuth, profile and analytics stay on production. Unset once Standard access is granted.
+// the token exchange, refresh and profile follow it (a production token fails in the sandbox);
+// analytics stay on production. Unset once Standard access is granted.
 const PINTEREST_API = (
   process.env.PINTEREST_API_BASE || 'https://api.pinterest.com'
 ).replace(/\/$/, '');
 const PINTEREST_SANDBOX = PINTEREST_API.includes('api-sandbox');
+// A production token is rejected by the sandbox (401, code 2): when the sandbox switch is on,
+// the token exchange, refresh and profile lookup must also go to api-sandbox (Pinterest sandbox docs).
+const PINTEREST_AUTH_API = PINTEREST_SANDBOX
+  ? PINTEREST_API
+  : 'https://api.pinterest.com';
 
 @Rules(
   'Pinterest requires at least one media, if posting a video, you must have two attachment, one for video, one for the cover picture, When posting a video, there can be only one, if posting images, there can be maximum 5'
@@ -172,7 +178,7 @@ export class PinterestProvider
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
     const { access_token, expires_in } = await (
-      await fetch('https://api.pinterest.com/v5/oauth/token', {
+      await fetch(`${PINTEREST_AUTH_API}/v5/oauth/token`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -190,7 +196,7 @@ export class PinterestProvider
     ).json();
 
     const { id, profile_image, username } = await (
-      await fetch('https://api.pinterest.com/v5/user_account', {
+      await fetch(`${PINTEREST_AUTH_API}/v5/user_account`, {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${access_token}`,
@@ -230,7 +236,7 @@ export class PinterestProvider
     refresh: string;
   }) {
     const { access_token, refresh_token, expires_in, scope } = await (
-      await fetch('https://api.pinterest.com/v5/oauth/token', {
+      await fetch(`${PINTEREST_AUTH_API}/v5/oauth/token`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -249,7 +255,7 @@ export class PinterestProvider
     this.checkScopes(this.scopes, scope);
 
     const { id, profile_image, username } = await (
-      await fetch('https://api.pinterest.com/v5/user_account', {
+      await fetch(`${PINTEREST_AUTH_API}/v5/user_account`, {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${access_token}`,
