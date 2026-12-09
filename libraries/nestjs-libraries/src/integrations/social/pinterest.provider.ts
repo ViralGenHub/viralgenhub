@@ -270,18 +270,28 @@ export class PinterestProvider
 
   @Tool({ description: 'List of boards', dataSchema: [] })
   async boards(accessToken: string) {
-    let { items } = await (
-      await fetch(`${PINTEREST_API}/v5/boards?page_size=250`, {
+    // Log status + body only, never the token (diagnosing the empty sandbox list, #565).
+    const list = async (label: string) => {
+      const res = await fetch(`${PINTEREST_API}/v5/boards?page_size=250`, {
         method: 'GET',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      })
-    ).json();
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const text = await res.text();
+      console.log(
+        `[pinterest.boards] ${label} ${PINTEREST_API} status=${res.status} body=${text.slice(0, 500)}`
+      );
+      try {
+        return JSON.parse(text)?.items;
+      } catch {
+        return undefined;
+      }
+    };
+
+    let items = await list('list');
 
     // A fresh sandbox has no boards: create one so a Trial-stage demo can post.
     if (PINTEREST_SANDBOX && !items?.length) {
-      await fetch(`${PINTEREST_API}/v5/boards`, {
+      const created = await fetch(`${PINTEREST_API}/v5/boards`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -289,12 +299,10 @@ export class PinterestProvider
         },
         body: JSON.stringify({ name: 'ViralGenHub sandbox board' }),
       });
-      ({ items } = await (
-        await fetch(`${PINTEREST_API}/v5/boards?page_size=250`, {
-          method: 'GET',
-          headers: { Authorization: `Bearer ${accessToken}` },
-        })
-      ).json());
+      console.log(
+        `[pinterest.boards] create status=${created.status} body=${(await created.text()).slice(0, 500)}`
+      );
+      items = await list('relist');
     }
 
     return (
