@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { readFile, unlink } from 'fs/promises';
 import {
   LiveMedia,
@@ -265,6 +265,11 @@ export class MediaRetentionService {
     if (!media) {
       // already gone: deleting twice is not an error
       return { id, deleted: false };
+    }
+    if (media.status === 'processing') {
+      throw new BadRequestException(
+        'This file is still being processed. Try again in a few minutes.'
+      );
     }
     const { classes } = await this.classifyOrg(orgId, [media]);
     const c = classes[0];

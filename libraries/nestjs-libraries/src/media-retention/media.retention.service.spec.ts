@@ -510,6 +510,13 @@ describe('user clean-up and delete', () => {
     await expect(service.deleteOne('org1', 'unused', NOW)).resolves.toMatchObject({ deleted: false });
   });
 
+  it('a file still being processed cannot be deleted', async () => {
+    const { service, rows } = setup();
+    rows.find((r) => r.id === 'unused')!.status = 'processing';
+    await expect(service.deleteOne('org1', 'unused', NOW)).rejects.toMatchObject({ status: 400 });
+    expect(existsSync(fileOf('unu1aaaa.png'))).toBe(true);
+  });
+
   it('single delete is stopped by the just-in-time check too', async () => {
     const { service, repo } = setup();
     repo.blockingReference.mockResolvedValue('scheduled');
