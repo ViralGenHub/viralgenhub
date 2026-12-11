@@ -1,4 +1,7 @@
 import { Global, Module } from '@nestjs/common';
+import { MediaRetentionRepository } from '@gitroom/nestjs-libraries/media-retention/media.retention.repository';
+import { MediaRetentionService } from '@gitroom/nestjs-libraries/media-retention/media.retention.service';
+import { MediaQuotaGuard } from '@gitroom/nestjs-libraries/media-retention/media.quota.guard';
 import { PrismaRepository, PrismaService, PrismaTransaction } from './prisma.service';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
@@ -120,6 +123,9 @@ import { EarlyAccessService } from '@gitroom/nestjs-libraries/database/prisma/ea
     AdminSettingsService,
     AccountPurgeRepository,
     AccountPurgeService,
+    MediaRetentionRepository,
+    MediaRetentionService,
+    MediaQuotaGuard,
     NewAccountGateService,
     AdminInsightsRepository,
     AdminInsightsService,

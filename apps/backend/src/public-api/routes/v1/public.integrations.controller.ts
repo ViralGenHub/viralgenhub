@@ -23,6 +23,7 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { MediaQuotaGuard } from '@gitroom/nestjs-libraries/media-retention/media.quota.guard';
 import { streamUploadOptions } from '@gitroom/nestjs-libraries/upload/multer.stream.engine';
 import { omit } from 'lodash';
 import { ApiTags } from '@nestjs/swagger';
@@ -89,7 +90,15 @@ export class PublicIntegrationsController {
     private _earlyAccessService: EarlyAccessService
   ) {}
 
+  // Library usage, so scripts (the Nebulight governor) can watch the quota
+  @Get('/media-usage')
+  async mediaUsage(@GetOrgFromRequest() org: Organization) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._mediaService.mediaUsage(org.id);
+  }
+
   @Post('/upload')
+  @UseGuards(MediaQuotaGuard)
   @UseInterceptors(FileInterceptor('file', streamUploadOptions()))
   async uploadSimple(
     @GetOrgFromRequest() org: Organization,
@@ -100,7 +109,13 @@ export class PublicIntegrationsController {
       throw new HttpException({ msg: 'No file provided' }, 400);
     }
 
-    return this._mediaService.saveFile(org.id, file.filename, file.path);
+    return this._mediaService.saveFile(
+      org.id,
+      file.filename,
+      file.path,
+      undefined,
+      file.size
+    );
   }
 
   // Large files (a film is 0.5-1 GB; Cloudflare refuses a proxied request body
@@ -126,13 +141,15 @@ export class PublicIntegrationsController {
 
   @Post('/upload-multipart/create')
   async multipartCreate(
-    @GetOrgFromRequest() _org: Organization,
+    @GetOrgFromRequest() org: Organization,
     @Req() req: Request,
     @Res() res: Response
   ) {
     Sentry.metrics.count('public_api-request', 1);
     this.requireDirectStorage();
     const { fileName, size } = req.body || {};
+    // Library full: refused before any part is uploaded (413 + code)
+    await this._mediaService.assertCanStore(org.id, Number(size) || 0);
     req.body = { file: { name: fileName, size }, fileHash: '' };
     const created = await createMultipartUpload(req, res);
     return created;
@@ -178,7 +195,8 @@ export class PublicIntegrationsController {
       org.id,
       name,
       upload.Location,
-      fileName || undefined
+      fileName || undefined,
+      res.locals?.uploadSize
     );
     return res.status(200).json(saved);
   }

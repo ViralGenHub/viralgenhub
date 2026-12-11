@@ -9,6 +9,9 @@ jest.mock('@gitroom/nestjs-libraries/redis/redis.service', () => ({
 jest.mock('@gitroom/nestjs-libraries/upload/multer.stream.engine', () => ({
   streamUploadOptions: () => ({}),
 }));
+jest.mock('@gitroom/nestjs-libraries/media-retention/media.quota.guard', () => ({
+  MediaQuotaGuard: class {},
+}));
 jest.mock('@gitroom/nestjs-libraries/upload/upload.factory', () => ({
   UploadFactory: { createStorage: () => ({}) },
 }));
@@ -39,12 +42,15 @@ jest.mock('@gitroom/nestjs-libraries/upload/r2.uploader', () => ({
 
 import { PublicIntegrationsController } from './public.integrations.controller';
 import * as r2 from '@gitroom/nestjs-libraries/upload/r2.uploader';
+import { MediaQuotaExceededException } from '@gitroom/nestjs-libraries/media-retention/media.messages';
+import { GIB } from '@gitroom/nestjs-libraries/media-retention/media.retention.config';
 
 const org: any = { id: 'org1' };
 
 const build = () => {
   const media: any = {
     saveUploadedFile: jest.fn().mockResolvedValue({ id: 'm1', path: 'p' }),
+    assertCanStore: jest.fn().mockResolvedValue(undefined),
   };
   const none: any = {};
   const controller = new PublicIntegrationsController(
@@ -93,6 +99,46 @@ describe('public API direct (multipart) upload', () => {
     );
   });
 
+  it('create is refused BEFORE the transfer when the library is full (413 + code)', async () => {
+    const { controller, media } = build();
+    media.assertCanStore.mockRejectedValue(
+      new MediaQuotaExceededException(10 * GIB, 10 * GIB, 557000000)
+    );
+    const req: any = { body: { fileName: 'film.mp4', size: 557000000 } };
+    await expect(
+      controller.multipartCreate(org, req, mkRes())
+    ).rejects.toMatchObject({
+      status: 413,
+      response: expect.objectContaining({
+        code: 'MEDIA_QUOTA_EXCEEDED',
+        msg: expect.stringContaining('Your media library is full (10 GB used of 10 GB)'),
+      }),
+    });
+    expect(media.assertCanStore).toHaveBeenCalledWith('org1', 557000000);
+    expect(r2.createMultipartUpload).not.toHaveBeenCalled();
+  });
+
+  it('complete passes the real object size on for the quota', async () => {
+    const { controller, media } = build();
+    (r2.completeMultipartUpload as jest.Mock).mockResolvedValue({
+      Location: 'https://cdn.example.com/abc.mp4',
+    });
+    const res = mkRes();
+    res.locals = { uploadSize: 123456 };
+    await controller.multipartComplete(
+      org,
+      { body: { fileName: 'film.mp4' } } as any,
+      res
+    );
+    expect(media.saveUploadedFile).toHaveBeenCalledWith(
+      'org1',
+      'abc.mp4',
+      'https://cdn.example.com/abc.mp4',
+      'film.mp4',
+      123456
+    );
+  });
+
   it('parts maps a number list to part objects', async () => {
     const { controller } = build();
     const req: any = { body: { key: 'k.mp4', uploadId: 'u', parts: [1, 2] } };
@@ -127,7 +173,8 @@ describe('public API direct (multipart) upload', () => {
       'org1',
       'abc.mp4',
       'https://cdn.example.com/abc.mp4',
-      'film.mp4'
+      'film.mp4',
+      undefined
     );
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith({ id: 'm1', path: 'p' });

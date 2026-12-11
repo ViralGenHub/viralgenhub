@@ -37,6 +37,11 @@ import {
 } from '@gitroom/helpers/utils/posts.list.minify';
 import { getSsrfSafeAxios } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import sharp from 'sharp';
+import { hasExpiredMedia } from '@gitroom/nestjs-libraries/media-retention/media.reference';
+import {
+  expiredPostMessage,
+  MEDIA_EXPIRED_CODE,
+} from '@gitroom/nestjs-libraries/media-retention/media.messages';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { Readable } from 'stream';
 import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
@@ -1310,6 +1315,20 @@ export class PostsService {
     creationMethod: CreationMethod,
     keepGroup = false
   ): Promise<any[]> {
+    // A picture or video the retention worker already removed cannot be
+    // published again (drafts keep it, flagged, so the user sees what to re-add)
+    if (
+      (body.type === 'schedule' || body.type === 'now') &&
+      body.posts.some((p) =>
+        (p.value || []).some((v) => hasExpiredMedia(v.image))
+      )
+    ) {
+      throw new BadRequestException({
+        code: MEDIA_EXPIRED_CODE,
+        message: expiredPostMessage,
+        msg: expiredPostMessage,
+      });
+    }
     const postList = [];
     const batchId = uuidv4();
     for (const post of body.posts) {
@@ -1630,6 +1649,21 @@ export class PostsService {
       throw new BadRequestException(
         `The ${platform} channel needs to be reconnected. Reconnect it, then retry.`
       );
+    }
+
+    // media the retention worker removed cannot be sent again
+    try {
+      if (hasExpiredMedia(JSON.parse((post as any).image || '[]'))) {
+        throw new BadRequestException({
+          code: MEDIA_EXPIRED_CODE,
+          message: expiredPostMessage,
+          msg: expiredPostMessage,
+        });
+      }
+    } catch (err) {
+      if (err instanceof BadRequestException) {
+        throw err;
+      }
     }
 
     // counted in the month it now publishes in, like a reschedule (changeDate)

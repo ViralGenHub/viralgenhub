@@ -244,6 +244,13 @@ model Media {
   thumbnailTimestamp Int?
   status             String              @default("ready")
   processingError    String?
+  // Retention (11 Dec 2026): set when the original file was retired 30 days
+  // after its last published use; `thumbnail` then holds the small copy that
+  // stays. fileRemovedAt is set once the stored file is really gone (user
+  // delete or expiry); a row with deletedAt/expiredAt but no fileRemovedAt is
+  // still waiting for the worker to remove its file.
+  expiredAt          DateTime?
+  fileRemovedAt      DateTime?
   organization       Organization        @relation(fields: [organizationId], references: [id])
   agencies           SocialMediaAgency[]
   userPicture        User[]
@@ -251,6 +258,8 @@ model Media {
 
   @@index([name])
   @@index([organizationId])
+  @@index([expiredAt])
+  @@index([fileRemovedAt])
   @@index([type])
 }
 

@@ -62,11 +62,14 @@ export function isWithinMaxSize(mimeType: string, size: unknown): boolean {
 
 // Passes bytes through and fails once they exceed maxSize, so a body with a
 // missing or lying Content-Length cannot be streamed into storage unbounded
-export function maxSizeStream(maxSize: number) {
+export function maxSizeStream(maxSize: number, counter?: { bytes: number }) {
   let total = 0;
   return new Transform({
     transform(chunk: Buffer, _encoding, callback) {
       total += chunk.length;
+      if (counter) {
+        counter.bytes = total;
+      }
       if (total > maxSize) {
         return callback(new BadRequestException('File is too large.'));
       }
@@ -173,7 +176,9 @@ export async function uploadStreamToStorage(
   // the source is then ended with the same error, which is what multer (or
   // the URL fetch) reports: a 400, never a teardown error
   let failure: Error | undefined;
-  const body = pipeline(joined, maxSizeStream(maxSize), (err) => {
+  // the stored size, for the media library quota
+  const counter = { bytes: 0 };
+  const body = pipeline(joined, maxSizeStream(maxSize, counter), (err) => {
     if (err) {
       failure = failure || err;
       if (!src.destroyed) {
@@ -188,7 +193,7 @@ export async function uploadStreamToStorage(
       detected.mime,
       detected.ext
     );
-    return { ...uploaded, ext: detected.ext };
+    return { ...uploaded, ext: detected.ext, size: counter.bytes };
   } catch (err) {
     // The size cap rejects mid-upload with its own BadRequestException
     try {

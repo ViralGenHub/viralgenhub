@@ -6,7 +6,13 @@ import { SaveMediaInformationDto } from '@gitroom/nestjs-libraries/dtos/media/sa
 export class MediaRepository {
   constructor(private _media: PrismaRepository<'media'>) {}
 
-  saveFile(org: string, fileName: string, filePath: string, originalName?: string) {
+  saveFile(
+    org: string,
+    fileName: string,
+    filePath: string,
+    originalName?: string,
+    fileSize?: number
+  ) {
     return this._media.model.media.create({
       data: {
         organization: {
@@ -17,6 +23,9 @@ export class MediaRepository {
         name: fileName,
         path: filePath,
         originalName: originalName || null,
+        ...(fileSize && fileSize > 0
+          ? { fileSize: Math.min(Math.floor(fileSize), 2147483647) }
+          : {}),
       },
       select: {
         id: true,
@@ -84,18 +93,6 @@ export class MediaRepository {
     });
   }
 
-  deleteMedia(org: string, id: string) {
-    return this._media.model.media.update({
-      where: {
-        id,
-        organizationId: org,
-      },
-      data: {
-        deletedAt: new Date(),
-      },
-    });
-  }
-
   saveMediaInformation(org: string, data: SaveMediaInformationDto) {
     return this._media.model.media.update({
       where: {
@@ -136,6 +133,7 @@ export class MediaRepository {
           id: org,
         },
         deletedAt: null,
+        expiredAt: null as Date | null,
         status: { not: 'processing' },
         ...searchFilter,
       },
@@ -145,6 +143,7 @@ export class MediaRepository {
       where: {
         organizationId: org,
         deletedAt: null,
+        expiredAt: null,
         // still being normalized: it shows up once the workflow releases it
         status: { not: 'processing' },
         ...searchFilter,

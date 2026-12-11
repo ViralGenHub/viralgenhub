@@ -1,5 +1,12 @@
 import { IUploadProvider, UploadedStream } from './upload.interface';
-import { createWriteStream, mkdirSync, unlink, writeFileSync } from 'fs';
+import {
+  createWriteStream,
+  mkdirSync,
+  readdirSync,
+  statSync,
+  unlink,
+  writeFileSync,
+} from 'fs';
 import { resolve, sep } from 'path';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
@@ -136,6 +143,69 @@ export class LocalStorage implements IUploadProvider {
       console.error('Error streaming file to Local Storage:', err);
       throw err;
     }
+  }
+
+  // The same containment rule as removeFile: only a file inside the upload
+  // directory is ever looked at
+  private localPathOf(filePath: string) {
+    const publicPrefix = process.env.FRONTEND_URL + '/uploads';
+    const base = resolve(String(this.uploadDirectory));
+    const localPath = resolve(
+      filePath.startsWith(publicPrefix)
+        ? this.uploadDirectory + filePath.slice(publicPrefix.length)
+        : filePath
+    );
+    return localPath.startsWith(base + sep) ? localPath : undefined;
+  }
+
+  async sizeOf(filePath: string): Promise<number | undefined> {
+    const localPath = this.localPathOf(filePath);
+    if (!localPath) {
+      return undefined;
+    }
+    try {
+      return statSync(localPath).size;
+    } catch (err) {
+      return undefined;
+    }
+  }
+
+  // Walks the upload directory (YYYY/MM/DD folders, small) in name order;
+  // the cursor is the index to continue from
+  async listObjects(cursor: string | undefined, limit: number) {
+    const base = resolve(String(this.uploadDirectory));
+    const all: { key: string; url: string; size: number; modified: Date }[] =
+      [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true }).sort(
+        (a, b) => a.name.localeCompare(b.name)
+      )) {
+        const full = resolve(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (entry.isFile()) {
+          const stat = statSync(full);
+          const key = full.slice(base.length + 1);
+          all.push({
+            key,
+            url: `${process.env.FRONTEND_URL}/uploads/${key}`,
+            size: stat.size,
+            modified: stat.mtime,
+          });
+        }
+      }
+    };
+    try {
+      walk(base);
+    } catch (err) {
+      return { objects: [], next: undefined };
+    }
+    const from = Number(cursor || 0);
+    const objects = all.slice(from, from + limit);
+    return {
+      objects,
+      next: from + limit < all.length ? String(from + limit) : undefined,
+    };
   }
 
   // Accepts either the public URL or the filesystem path. Callers can pass a

@@ -10,6 +10,7 @@ import {
   Req,
   Res,
   UploadedFile,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
@@ -25,6 +26,12 @@ import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/s
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { SaveMediaInformationDto } from '@gitroom/nestjs-libraries/dtos/media/save.media.information.dto';
 import { VideoDto } from '@gitroom/nestjs-libraries/dtos/videos/video.dto';
+import { MediaQuotaGuard } from '@gitroom/nestjs-libraries/media-retention/media.quota.guard';
+import { MediaRetentionService } from '@gitroom/nestjs-libraries/media-retention/media.retention.service';
+import {
+  CleanupDto,
+  cleanupSelector,
+} from '@gitroom/nestjs-libraries/dtos/media/cleanup.dto';
 import { VideoFunctionDto } from '@gitroom/nestjs-libraries/dtos/videos/video.function.dto';
 
 @ApiTags('Media')
@@ -33,8 +40,34 @@ export class MediaController {
   private storage = UploadFactory.createStorage();
   constructor(
     private _mediaService: MediaService,
-    private _subscriptionService: SubscriptionService
+    private _subscriptionService: SubscriptionService,
+    private _retention: MediaRetentionService
   ) {}
+
+  // Library usage for the banner (80% and 95% warnings) and the upload check
+  @Get('/usage')
+  usage(@GetOrgFromRequest() org: Organization) {
+    return this._mediaService.mediaUsage(org.id);
+  }
+
+  // Clean up: how many files and bytes a selection would free; deletes nothing
+  @Post('/cleanup/preview')
+  cleanupPreview(
+    @GetOrgFromRequest() org: Organization,
+    @Body() body: CleanupDto
+  ) {
+    return this._retention.previewCleanup(org.id, cleanupSelector(body));
+  }
+
+  // Clean up for real: files are removed from storage. The caller must send
+  // confirm: true (the app's confirm step)
+  @Post('/cleanup')
+  cleanup(@GetOrgFromRequest() org: Organization, @Body() body: CleanupDto) {
+    if (body.confirm !== true) {
+      throw new BadRequestException('Clean up needs a confirmation.');
+    }
+    return this._retention.cleanup(org.id, cleanupSelector(body));
+  }
 
   @Delete('/:id')
   deleteMedia(@GetOrgFromRequest() org: Organization, @Param('id') id: string) {
@@ -80,12 +113,24 @@ export class MediaController {
       return false;
     }
 
+    // base64 payload: three bytes for every four characters
+    const approxBytes = Math.floor(
+      ((image.output.length - image.output.indexOf(',') - 1) * 3) / 4
+    );
+    await this._mediaService.assertCanStore(org.id, approxBytes);
     const file = await this.storage.uploadSimple(image.output);
 
-    return this._mediaService.saveFile(org.id, file.split('/').pop(), file);
+    return this._mediaService.saveFile(
+      org.id,
+      file.split('/').pop(),
+      file,
+      undefined,
+      approxBytes
+    );
   }
 
   @Post('/upload-server')
+  @UseGuards(MediaQuotaGuard)
   @UseInterceptors(FileInterceptor('file', streamUploadOptions()))
   async uploadServer(
     @GetOrgFromRequest() org: Organization,
@@ -98,7 +143,8 @@ export class MediaController {
       org.id,
       file.filename,
       file.path,
-      file.originalname
+      file.originalname,
+      file.size
     );
   }
 
@@ -142,6 +188,7 @@ export class MediaController {
   }
 
   @Post('/upload-simple')
+  @UseGuards(MediaQuotaGuard)
   @UseInterceptors(FileInterceptor('file', streamUploadOptions()))
   async uploadSimple(
     @GetOrgFromRequest() org: Organization,
@@ -160,7 +207,8 @@ export class MediaController {
       org.id,
       file.filename,
       file.path,
-      file.originalname
+      file.originalname,
+      file.size
     );
   }
 
@@ -182,6 +230,13 @@ export class MediaController {
     @Res() res: Response,
     @Param('endpoint') endpoint: string
   ) {
+    // Library full: refused before the transfer starts, with the friendly 413
+    if (endpoint === 'create-multipart-upload') {
+      await this._mediaService.assertCanStore(
+        org.id,
+        Number(req.body?.file?.size) || 0
+      );
+    }
     const upload = await handleR2Upload(endpoint, req, res);
     // a rejected or failed completion has already answered with its own status
     if (endpoint !== 'complete-multipart-upload' || res.headersSent) {
@@ -197,7 +252,9 @@ export class MediaController {
       name,
       // @ts-ignore
       upload.Location,
-      originalName || undefined
+      originalName || undefined,
+      // the joined object's real length, checked by completeMultipartUpload
+      res.locals?.uploadSize
     );
 
     res.status(200).json({ ...upload, saved: saveFile });

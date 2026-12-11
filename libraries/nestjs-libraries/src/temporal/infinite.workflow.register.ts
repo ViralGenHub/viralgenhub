@@ -32,6 +32,20 @@ export class InfiniteWorkflowRegister implements OnModuleInit {
           });
       } catch (err) {}
     }
+
+    // Media retention and quota (11 Dec 2026): the daily expiry of published
+    // media. Starts in dry-run (logs only, deletes nothing) unless
+    // MEDIA_RETENTION_MODE=on; =off stops it from being started.
+    if ((process.env.MEDIA_RETENTION_MODE || 'dry-run') !== 'off') {
+      try {
+        await this._temporalService.client
+          ?.getRawClient()
+          ?.workflow?.start('mediaRetentionWorkflow', {
+            workflowId: 'media-retention-workflow',
+            taskQueue: 'main',
+          });
+      } catch (err) {}
+    }
   }
 }
 
