@@ -19,6 +19,7 @@ module.exports = {
     '<rootDir>/libraries/helpers/src/auth/token.encryption.spec.ts',
     '<rootDir>/libraries/helpers/src/auth/purpose.tokens.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/early.access.intent.spec.ts',
+    '<rootDir>/libraries/helpers/src/utils/platform.status.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/workspace.roles.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/whats.new.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/browser.extension.spec.ts',
