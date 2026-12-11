@@ -46,11 +46,9 @@ const build = () => {
   const media: any = {
     saveUploadedFile: jest.fn().mockResolvedValue({ id: 'm1', path: 'p' }),
   };
+  const none: any = {};
   const controller = new PublicIntegrationsController(
-    {} as any,
-    {} as any,
-    media,
-    ...Array(9).fill({})
+    none, none, media, none, none, none, none, none, none, none, none, none
   );
   return { controller, media };
 };
