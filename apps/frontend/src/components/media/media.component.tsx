@@ -217,6 +217,92 @@ export const showMediaBox = (
   showModalEmitter.emit('show-modal', callback);
 };
 const CHUNK_SIZE = 1024 * 1024;
+// "From link": the server fetches the URL (public HTTPS only, SSRF-guarded,
+// size- and type-checked) and puts the file in the media library, so a film
+// that already lives on a public URL needs no download and re-upload
+export const FromLinkButton: FC<{
+  onUploaded: (media: { id: string; path: string }) => void;
+}> = ({ onUploaded }) => {
+  const fetch = useFetch();
+  const toaster = useToaster();
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = useCallback(async () => {
+    const value = url.trim();
+    if (!value || busy) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch('/media/upload-from-url', {
+        method: 'POST',
+        body: JSON.stringify({ url: value }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toaster.show(
+          body?.message?.toString?.() ||
+            t('from_link_failed', 'Could not fetch that link'),
+          'warning'
+        );
+        return;
+      }
+      onUploaded(body);
+      setUrl('');
+      setOpen(false);
+    } finally {
+      setBusy(false);
+    }
+  }, [url, busy, onUploaded, t]);
+
+  if (!open) {
+    return (
+      <button
+        data-tooltip-id="tooltip"
+        data-tooltip-content={t(
+          'from_link_tip',
+          'Add a picture or video from a public link (https, .png .jpg .gif .webp .mp4)'
+        )}
+        onClick={() => setOpen(true)}
+        className="cursor-pointer bg-btnSimple changeColor flex gap-[8px] h-[44px] px-[18px] justify-center items-center rounded-[8px]"
+      >
+        {t('from_link', 'From link')}
+      </button>
+    );
+  }
+  return (
+    <div className="flex gap-[8px] items-center">
+      <input
+        autoFocus
+        type="url"
+        value={url}
+        disabled={busy}
+        onChange={(e) => setUrl(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && submit()}
+        placeholder="https://..."
+        aria-label={t('from_link', 'From link')}
+        className="h-[44px] w-[220px] px-[14px] rounded-[8px] bg-newBgColorInner border border-newColColor text-[14px] outline-none focus:border-[#612BD3]"
+      />
+      <button
+        disabled={busy || !url.trim()}
+        onClick={submit}
+        className="cursor-pointer bg-btnSimple changeColor h-[44px] px-[14px] rounded-[8px] disabled:opacity-50"
+      >
+        {busy ? t('fetching', 'Fetching...') : t('add', 'Add')}
+      </button>
+      <button
+        disabled={busy}
+        onClick={() => setOpen(false)}
+        className="cursor-pointer h-[44px] px-[8px] text-[14px]"
+      >
+        {t('cancel', 'Cancel')}
+      </button>
+    </div>
+  );
+};
 const MAX_UPLOAD_SIZE = 1024 * 1024 * 1024; // 1 GB
 export const MediaBox: FC<{
   setMedia: (params: { id: string; path: string }[]) => void;
@@ -456,6 +542,16 @@ export const MediaBox: FC<{
     }
   }, [selected, mutate, page, t]);
 
+  const onLinkUploaded = useCallback(
+    async (media: { id: string; path: string }) => {
+      await mutate();
+      if (!standalone && media?.id) {
+        setSelected((prev: any) => [...prev, media]);
+      }
+    },
+    [mutate, standalone]
+  );
+
   const btn = useMemo(() => {
     return (
       <button
@@ -507,6 +603,7 @@ export const MediaBox: FC<{
           <div className={clsx('flex gap-[8px]', !standalone && 'mobile:hidden')}>
             {btn}
             <ThirdPartyMediaLibrary onImported={() => mutate()} />
+<FromLinkButton onUploaded={onLinkUploaded} />
           </div>
           {!standalone && !!data?.results?.length && (
             <div className="hidden mobile:block basis-full text-[14px] font-[600]">
@@ -593,6 +690,7 @@ export const MediaBox: FC<{
                 <div className="forceChange flex gap-[8px] mobile:w-full mobile:max-w-[300px] mobile:child:flex-1">
                   {btn}
                   <ThirdPartyMediaLibrary onImported={() => mutate()} />
+<FromLinkButton onUploaded={onLinkUploaded} />
                 </div>
               </>
             )}
@@ -719,6 +817,7 @@ export const MediaBox: FC<{
               <div className="hidden mobile:flex gap-[8px] mobile:child:flex-1">
                 {btn}
                 <ThirdPartyMediaLibrary onImported={() => mutate()} />
+<FromLinkButton onUploaded={onLinkUploaded} />
               </div>
             )}
             <button

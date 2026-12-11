@@ -18,6 +18,7 @@ import { Organization } from '@prisma/client';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { ApiTags } from '@nestjs/swagger';
 import handleR2Upload from '@gitroom/nestjs-libraries/upload/r2.uploader';
+import { UploadDto } from '@gitroom/nestjs-libraries/dtos/media/upload.dto';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { streamUploadOptions } from '@gitroom/nestjs-libraries/upload/multer.stream.engine';
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
@@ -161,6 +162,17 @@ export class MediaController {
       file.path,
       file.originalname
     );
+  }
+
+  // "From link" in the media picker: same server-side fetch as the public API's
+  // /upload-from-url (public HTTPS only, DNS-pinned, redirects capped, size and
+  // content sniffed)
+  @Post('/upload-from-url')
+  async uploadFromUrl(
+    @GetOrgFromRequest() org: Organization,
+    @Body() body: UploadDto
+  ) {
+    return this._mediaService.uploadFromUrl(org.id, body.url);
   }
 
   @Post('/:endpoint')

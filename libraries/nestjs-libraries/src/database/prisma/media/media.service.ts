@@ -21,7 +21,7 @@ import { MediaProcessorJob } from '@gitroom/nestjs-libraries/upload/media.proces
 import { extname } from 'path';
 import { randomBytes } from 'crypto';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
-import { ssrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
+import { fetchRemoteMedia } from '@gitroom/nestjs-libraries/upload/remote.fetch';
 import {
   getMaxSize,
   uploadStreamToStorage,
@@ -130,21 +130,8 @@ export class MediaService {
   // and a few upload parts are ever in memory, so a 1 GB video does not cost
   // 1 GB of heap
   async uploadFromUrl(org: string, url: string) {
-    let response: globalThis.Response;
-    try {
-      response = await fetch(url, {
-        // @ts-ignore — undici option, not in lib.dom fetch types
-        dispatcher: ssrfSafeDispatcher,
-      });
-    } catch (err) {
-      // Network-level failure (DNS, connection refused, SSRF block, etc.) —
-      // fetch rejects rather than returning a non-ok response. Keep the real
-      // reason reachable for callers that want to surface it
-      throw new BadRequestException('Failed to fetch URL', { cause: err });
-    }
-    if (!response.ok || !response.body) {
-      throw new BadRequestException('Failed to fetch URL');
-    }
+    // Redirects capped and re-checked per hop, timeout, DNS-pinned connection
+    const response = await fetchRemoteMedia(url);
 
     // Cheap early exit when the server declares the size; Content-Length may
     // be absent or wrong, so the stream cap below is what really enforces it.
