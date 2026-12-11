@@ -1,3 +1,10 @@
+import { Request, Response } from 'express';
+import {
+  abortMultipartUpload,
+  completeMultipartUpload,
+  createMultipartUpload,
+  prepareUploadParts,
+} from '@gitroom/nestjs-libraries/upload/r2.uploader';
 import { isAllowedUploadPath } from '@gitroom/helpers/utils/valid.url.path';
 import {
   BadRequestException,
@@ -10,6 +17,8 @@ import {
   Post,
   Put,
   Query,
+  Req,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
@@ -92,6 +101,97 @@ export class PublicIntegrationsController {
     }
 
     return this._mediaService.saveFile(org.id, file.filename, file.path);
+  }
+
+  // Large files (a film is 0.5-1 GB; Cloudflare refuses a proxied request body
+  // of about 100 MB with a 413): the file goes straight to the storage bucket in
+  // presigned parts and never passes through this host.
+  //   1. POST /upload-multipart/create  {fileName, size}      -> {uploadId, key, partSize}
+  //   2. POST /upload-multipart/parts   {key, uploadId, parts:[1..n]} -> {presignedUrls}
+  //      then PUT each slice of the file to its URL, keep every response ETag header
+  //   3. POST /upload-multipart/complete {key, uploadId, fileName, parts:[{PartNumber, ETag}]}
+  //      -> the media (same shape as /upload)
+  // Needs cloud storage (STORAGE_PROVIDER=cloudflare); local storage answers 400
+  // and /upload is the only route there.
+  private requireDirectStorage() {
+    if (process.env.STORAGE_PROVIDER !== 'cloudflare') {
+      throw new HttpException(
+        {
+          msg: 'Direct upload is not available on this server, use /upload',
+        },
+        400
+      );
+    }
+  }
+
+  @Post('/upload-multipart/create')
+  async multipartCreate(
+    @GetOrgFromRequest() _org: Organization,
+    @Req() req: Request,
+    @Res() res: Response
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    this.requireDirectStorage();
+    const { fileName, size } = req.body || {};
+    req.body = { file: { name: fileName, size }, fileHash: '' };
+    const created = await createMultipartUpload(req, res);
+    return created;
+  }
+
+  @Post('/upload-multipart/parts')
+  async multipartParts(
+    @GetOrgFromRequest() _org: Organization,
+    @Req() req: Request,
+    @Res() res: Response
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    this.requireDirectStorage();
+    const { key, uploadId, parts } = req.body || {};
+    req.body = {
+      partData: {
+        key,
+        uploadId,
+        parts: (Array.isArray(parts) ? parts : []).map((n: unknown) => ({
+          number: n,
+        })),
+      },
+    };
+    return prepareUploadParts(req, res);
+  }
+
+  @Post('/upload-multipart/complete')
+  async multipartComplete(
+    @GetOrgFromRequest() org: Organization,
+    @Req() req: Request,
+    @Res() res: Response
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    this.requireDirectStorage();
+    const fileName = req.body?.fileName;
+    const upload: any = await completeMultipartUpload(req, res);
+    // a rejected or failed completion has already answered with its own status
+    if (res.headersSent) {
+      return upload;
+    }
+    const name = String(upload.Location).split('/').pop();
+    const saved = await this._mediaService.saveUploadedFile(
+      org.id,
+      name,
+      upload.Location,
+      fileName || undefined
+    );
+    return res.status(200).json(saved);
+  }
+
+  @Post('/upload-multipart/abort')
+  async multipartAbort(
+    @GetOrgFromRequest() _org: Organization,
+    @Req() req: Request,
+    @Res() res: Response
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    this.requireDirectStorage();
+    return abortMultipartUpload(req, res);
   }
 
   @Post('/upload-from-url')

@@ -9,6 +9,7 @@ jest.mock('@gitroom/nestjs-libraries/redis/redis.service', () => ({
 jest.mock('@gitroom/nestjs-libraries/upload/multer.stream.engine', () => ({
   streamUploadOptions: () => ({}),
 }));
+jest.mock('@gitroom/nestjs-libraries/upload/r2.uploader', () => ({}));
 jest.mock('@gitroom/nestjs-libraries/upload/upload.factory', () => ({
   UploadFactory: { createStorage: () => ({}) },
 }));
