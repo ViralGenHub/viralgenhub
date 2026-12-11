@@ -60,6 +60,11 @@ const clientAndYoutube = () => {
   return { client, youtube, oauth2, youtubeAnalytics };
 };
 
+// commentThreads.insert / comments.insert cost 50 units each
+const YOUTUBE_COMMENT_UNITS = 50;
+export const YOUTUBE_COMMENT_SCOPE =
+  'https://www.googleapis.com/auth/youtube.force-ssl';
+
 @Rules('YouTube must have on video attachment, it cannot be empty')
 export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 200; // YouTube has strict upload quotas
@@ -78,6 +83,13 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     'https://www.googleapis.com/auth/youtube.readonly',
     'https://www.googleapis.com/auth/youtube.upload',
     'https://www.googleapis.com/auth/yt-analytics.readonly',
+    // First comment (commentThreads.insert) needs youtube.force-ssl. It is a
+    // sensitive scope Google must have approved for this app, so it is only
+    // requested once YOUTUBE_FIRST_COMMENT=true; channels connected before
+    // that have to reconnect to grant it.
+    ...(process.env.YOUTUBE_FIRST_COMMENT === 'true'
+      ? [YOUTUBE_COMMENT_SCOPE]
+      : []),
   ];
 
   editor = 'normal' as const;
@@ -949,6 +961,101 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
 
       pendingData = finalize.pendingData;
     }
+  }
+
+  // The post's second `value` item (and any after it) is published as a comment
+  // by the channel under the video, like Meta, Threads and Bluesky do. The first
+  // one is a top-level comment (commentThreads.insert), later ones reply to the
+  // one before it (comments.insert). Each call costs 50 quota units; nothing is
+  // sent when the post has no second item, so it is opt-in per post.
+  async comment(
+    id: string,
+    postId: string,
+    lastCommentId: string | undefined,
+    accessToken: string,
+    postDetails: PostDetails[],
+    integration: Integration
+  ): Promise<PostResponse[]> {
+    const [commentPost] = postDetails;
+    const text = (commentPost.message || '').trim().slice(0, 10000);
+    if (!text) {
+      throw new BadBody(
+        this.identifier,
+        '{}',
+        '{}',
+        'The YouTube comment is empty'
+      );
+    }
+
+    const reply = !!lastCommentId;
+    const url = reply
+      ? 'https://www.googleapis.com/youtube/v3/comments?part=snippet'
+      : 'https://www.googleapis.com/youtube/v3/commentThreads?part=snippet';
+    const body = reply
+      ? { snippet: { parentId: lastCommentId, textOriginal: text } }
+      : {
+          snippet: {
+            videoId: postId,
+            topLevelComment: { snippet: { textOriginal: text } },
+          },
+        };
+
+    let response: Response;
+    try {
+      response = await this.fetch(
+        url,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        },
+        this.identifier,
+        0,
+        false,
+        'YouTube comment'
+      );
+    } catch (err) {
+      let details = '';
+      try {
+        details = JSON.stringify((err as any)?.details ?? []);
+      } catch {
+        details = '';
+      }
+      const raw = String((err as any)?.message ?? '') + details;
+      if (
+        raw.includes('insufficientPermissions') ||
+        raw.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT') ||
+        raw.includes('insufficient authentication scopes')
+      ) {
+        throw new BadBody(
+          this.identifier,
+          raw,
+          '{}',
+          'The video was published, but this channel has not allowed comments yet: reconnect the YouTube channel (Add channel > YouTube) and tick the permission to manage your YouTube account, then post the comment again'
+        );
+      }
+      throw err;
+    }
+
+    const json = (await response.json()) as { id?: string };
+    const quotaOrg = (integration as any)?.organizationId as string | undefined;
+    await recordYoutubeUsage(ioRedis as any, quotaOrg || 'unknown', {
+      units: YOUTUBE_COMMENT_UNITS,
+    });
+
+    return [
+      {
+        id: commentPost.id,
+        postId: json.id || '',
+        status: 'completed',
+        releaseURL: `https://www.youtube.com/watch?v=${postId}${
+          json.id ? `&lc=${json.id}` : ''
+        }`,
+      },
+    ];
   }
 
   async analytics(
