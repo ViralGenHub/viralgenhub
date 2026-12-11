@@ -2,6 +2,7 @@ import { PlatformIcon } from '@gitroom/frontend/components/launches/platform.ico
 import { useIntegration } from '@gitroom/frontend/components/launches/helpers/use.integration';
 import { useMediaDirectory } from '@gitroom/react/helpers/use.media.directory';
 import clsx from 'clsx';
+import { expiredNoteFor } from '@gitroom/nestjs-libraries/media-retention/media.copy';
 import { VideoOrImage } from '@gitroom/react/helpers/video.or.image';
 import { FC } from 'react';
 import { textSlicer } from '@gitroom/helpers/utils/count.length';
@@ -123,6 +124,11 @@ export const GeneralPreviewComponent: FC<{
                       <VideoOrImage
                         autoplay={true}
                         src={mediaDir.set(image.path)}
+                        expiredNote={
+                          (image as any).expired
+                            ? expiredNoteFor((image as any).expired)
+                            : undefined
+                        }
                       />
                     </a>
                   ))}

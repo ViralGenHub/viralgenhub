@@ -60,6 +60,12 @@ import {
 } from '@gitroom/frontend/components/billing/plan.lock';
 import { lockedPlansText } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/plan.locks';
 import { useDebounce } from 'use-debounce';
+import { expiredNoteFor } from '@gitroom/nestjs-libraries/media-retention/media.copy';
+import {
+  QuotaBanner,
+  useCleanupDialog,
+  useMediaUsage,
+} from '@gitroom/frontend/components/media/media.quota';
 const Polonto = dynamic(
   () => import('@gitroom/frontend/components/launches/polonto')
 );
@@ -332,6 +338,12 @@ export const MediaBox: FC<{
   );
   const [selected, setSelected] = useState([]);
   const t = useT();
+  const { data: usage, mutate: refreshUsage } = useMediaUsage();
+  const afterCleanup = useCallback(async () => {
+    setSelected([]);
+    await Promise.all([mutate(), refreshUsage()]);
+  }, [mutate, refreshUsage]);
+  const openCleanup = useCleanupDialog(afterCleanup);
   const uploaderRef = useRef<any>(null);
   const mediaDirectory = useMediaDirectory();
   const [loading, setLoading] = useState(false);
@@ -344,7 +356,7 @@ export const MediaBox: FC<{
         ? 'video/mp4'
         : 'image/*,video/mp4',
     onUploadSuccess: async (arr) => {
-      await mutate();
+      await Promise.all([mutate(), refreshUsage()]);
       if (standalone) {
         return;
       }
@@ -371,9 +383,6 @@ export const MediaBox: FC<{
 
   const addRemoveSelected = useCallback(
     (media: any) => () => {
-      if (standalone) {
-        return;
-      }
       const exists = selected.find((p: any) => p.id === media.id);
       if (exists) {
         setSelected(selected.filter((f: any) => f.id !== media.id));
@@ -503,44 +512,30 @@ export const MediaBox: FC<{
       ) {
         return;
       }
-      await fetch(`/media/${media.id}`, {
+      const res = await fetch(`/media/${media.id}`, {
         method: 'DELETE',
       });
+      if (!res.ok) {
+        // a scheduled, queued or draft post still uses it (409 + message)
+        const body = await res.json().catch(() => ({}));
+        toaster.show(
+          body?.message?.toString?.() ||
+            t('vgh_delete_failed', 'Could not delete this file'),
+          'warning'
+        );
+      }
       mutate();
+      refreshUsage();
     },
-    [mutate]
+    [mutate, refreshUsage, toaster, t]
   );
 
-  // phones have no hover, so the selected media are deleted together
-  const deleteSelected = useCallback(async () => {
-    if (
-      !(await deleteDialog(
-        t(
-          'are_you_sure_you_want_to_delete_selected_media',
-          'Are you sure you want to delete the selected media?'
-        )
-      ))
-    ) {
-      return;
-    }
-    const toDelete = selected;
-    setSelected([]);
-    try {
-      await Promise.all(
-        toDelete.map((media: any) =>
-          fetch(`/media/${media.id}`, {
-            method: 'DELETE',
-          })
-        )
-      );
-    } finally {
-      const result = await mutate();
-      // deleting a whole last page leaves nothing to show there
-      if (page >= (result?.pages || 1)) {
-        setPage(Math.max(0, (result?.pages || 1) - 1));
-      }
-    }
-  }, [selected, mutate, page, t]);
+  // Delete the ticked files for real (storage, not just a flag): the clean-up
+  // dialog shows how many and how much space, files a scheduled/draft post
+  // uses are kept, and the user confirms
+  const deleteSelected = useCallback(() => {
+    openCleanup(selected.map((media: any) => media.id));
+  }, [selected, openCleanup]);
 
   const onLinkUploaded = useCallback(
     async (media: { id: string; path: string }) => {
@@ -604,6 +599,25 @@ export const MediaBox: FC<{
             {btn}
             <ThirdPartyMediaLibrary onImported={() => mutate()} />
 <FromLinkButton onUploaded={onLinkUploaded} />
+            <button
+              data-tooltip-id="tooltip"
+              data-tooltip-content={t('vgh_clean_up_tip', 'Free space: delete media from posts that already published, or files nothing uses')}
+              onClick={() => openCleanup()}
+              className="cursor-pointer bg-btnSimple changeColor flex gap-[8px] h-[44px] px-[18px] justify-center items-center rounded-[8px]"
+            >
+              {t('vgh_clean_up', 'Clean up')}
+            </button>
+            {!!selected.length && (
+              <button
+                data-tooltip-id="tooltip"
+                data-tooltip-content={t('vgh_delete_selected_tip', 'Permanently delete the selected media from your library')}
+                onClick={deleteSelected}
+                className="cursor-pointer flex gap-[8px] h-[44px] px-[18px] justify-center items-center rounded-[8px] text-[#FF3F3F] border border-[#FF3F3F]/40 mobile:hidden"
+              >
+                <TrashIcon size={18} />
+                {t('delete_selected', 'Delete Selected')} ({selected.length})
+              </button>
+            )}
           </div>
           {!standalone && !!data?.results?.length && (
             <div className="hidden mobile:block basis-full text-[14px] font-[600]">
@@ -624,6 +638,7 @@ export const MediaBox: FC<{
             </div>
           )}
         </div>
+        <QuotaBanner usage={usage} onCleanUp={() => openCleanup()} />
         <div
           className={clsx(
             'w-full pointer-events-none relative mt-[5px] mb-[5px]',
@@ -1056,7 +1071,25 @@ export const MultiMediaComponent: FC<{
                       >
                         <MediaSettingsIcon className="cursor-pointer relative z-[200]" />
                       </div>
-                      {hasExtension(media?.path, 'mp4') ? (
+                      {(media as any)?.expired ? (
+                        // removed by the retention worker: small thumbnail, faded, with the reason on hover
+                        <div
+                          className="w-full h-full relative rounded-[4px] overflow-hidden bg-newBgColorInner"
+                          data-tooltip-id="tooltip"
+                          data-tooltip-content={expiredNoteFor((media as any).expired)}
+                          aria-label={expiredNoteFor((media as any).expired)}
+                        >
+                          {!hasExtension(media?.path, 'mp4') && (
+                            <img
+                              className="w-full h-full object-cover opacity-40"
+                              src={mediaDirectory.set(media?.path)}
+                            />
+                          )}
+                          <div className="absolute inset-x-0 bottom-0 bg-black/70 text-white text-[8px] text-center">
+                            {t('vgh_expired_short', 'Expired')}
+                          </div>
+                        </div>
+                      ) : hasExtension(media?.path, 'mp4') ? (
                         <VideoFrame url={mediaDirectory.set(media?.path)} />
                       ) : (
                         <img
