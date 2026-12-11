@@ -62,7 +62,7 @@ describe('user-facing messages', () => {
     const body: any = err.getResponse();
     expect(body.code).toBe('MEDIA_QUOTA_EXCEEDED');
     expect(body.message).toBe(
-      'Your media library is full (10 GB used of 10 GB). Delete media from posts that have already published to free space; published media also expires automatically 30 days after posting.'
+      'Your media library is full (10 GB used of 10 GB). Delete media from posts that have already published to free space; published media also expires automatically 30 days after posting. Deleted media is permanently removed and cannot be recovered.'
     );
     expect(body.msg).toBe(body.message);
     expect(body.usedBytes).toBe(10 * GIB);
@@ -89,7 +89,28 @@ describe('user-facing messages', () => {
 
   it('warning text', () => {
     expect(quotaWarnMessage(8.5 * GIB, 10 * GIB)).toBe(
-      'Your media library is 85% full (8.5 GB of 10 GB). Use Clean up to remove media from posts that have already published.'
+      'Your media library is 85% full (8.5 GB of 10 GB). Use Clean up to remove media from posts that have already published. Deleted media is permanently removed and cannot be recovered.'
     );
+  });
+});
+
+import {
+  CLEANUP_CONFIRM_WARNING,
+  RETENTION_NOTICE_LINES,
+  retentionLibraryNote,
+} from './media.copy';
+
+describe('permanent-deletion warnings', () => {
+  it('every warning says permanent, 30 days, not a backup service', () => {
+    const all = [...RETENTION_NOTICE_LINES, retentionLibraryNote].join(' ');
+    expect(all).toMatch(/30 days/);
+    expect(all).toMatch(/permanently removed and cannot be recovered|permanent and cannot be recovered/);
+    expect(all).toMatch(/not a backup service/);
+    expect(all).toMatch(/your own (copy|originals)/);
+    expect(CLEANUP_CONFIRM_WARNING).toMatch(/cannot be recovered/);
+  });
+  it('usage reports the retention mode', () => {
+    expect(buildUsage(0, GIB, 'on').retentionMode).toBe('on');
+    expect(buildUsage(0, GIB).retentionMode).toBe('dry-run');
   });
 });

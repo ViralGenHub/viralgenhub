@@ -55,6 +55,9 @@ export interface MediaUsage {
   percent: number;
   level: QuotaLevel;
   retentionDays: number;
+  // 'on' once the daily expiry really deletes; the web app shows its one-time
+  // notice only then
+  retentionMode: RetentionMode;
 }
 
 export const quotaLevel = (used: number, quota: number): QuotaLevel => {
@@ -65,12 +68,17 @@ export const quotaLevel = (used: number, quota: number): QuotaLevel => {
   return 'ok';
 };
 
-export const buildUsage = (used: number, quota: number): MediaUsage => ({
+export const buildUsage = (
+  used: number,
+  quota: number,
+  mode: RetentionMode = retentionMode()
+): MediaUsage => ({
   usedBytes: used,
   quotaBytes: quota,
   percent: Math.min(100, Math.floor((used / quota) * 100)),
   level: quotaLevel(used, quota),
   retentionDays: RETENTION_DAYS,
+  retentionMode: mode,
 });
 
 // 10 GB, 9.6 GB, 512 MB, 30 KB: for the messages only

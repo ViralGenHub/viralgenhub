@@ -8,7 +8,12 @@ import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
+  CLEANUP_ACK_LABEL,
+  CLEANUP_CONFIRM_WARNING,
   CLEANUP_PRESET_LABELS,
+  RETENTION_NOTICE_LINES,
+  RETENTION_NOTICE_TITLE,
+  retentionLibraryNote,
   cleanupBlockedMessage,
   cleanupDoneMessage,
   cleanupPreviewMessage,
@@ -21,6 +26,25 @@ import {
 } from '@gitroom/nestjs-libraries/media-retention/media.retention.config';
 
 type Preset = keyof typeof CLEANUP_PRESET_LABELS;
+
+// Per-browser conveniences only; every read and write is guarded because
+// storage can be blocked. The server never relies on them.
+const CLEANUP_ACK_KEY = 'vgh_cleanup_ack_v1';
+const RETENTION_NOTICE_KEY = 'vgh_retention_notice_v1';
+const readFlag = (key: string) => {
+  try {
+    return window.localStorage.getItem(key) === '1';
+  } catch (err) {
+    return false;
+  }
+};
+const writeFlag = (key: string) => {
+  try {
+    window.localStorage.setItem(key, '1');
+  } catch (err) {
+    // ignore
+  }
+};
 
 export const useMediaUsage = () => {
   const fetch = useFetch();
@@ -71,6 +95,12 @@ export const QuotaBanner: FC<{
           {formatBytes(usage.quotaBytes)} {t('vgh_quota_used', 'used')}
         </span>
       </div>
+      <div
+        className="text-[12px] text-newTextColor/[0.6]"
+        data-testid="media-retention-note"
+      >
+        {retentionLibraryNote}
+      </div>
       {!!text && (
         <div
           role="alert"
@@ -119,6 +149,10 @@ export const CleanupDialog: FC<{
     ids?.length ? 'confirm' : 'choose'
   );
   const [busy, setBusy] = useState(false);
+  // The first Clean up on this browser needs an explicit tick; later ones show
+  // the same warning without it.
+  const [acked, setAcked] = useState<boolean>(() => readFlag(CLEANUP_ACK_KEY));
+  const [ticked, setTicked] = useState(false);
 
   const body = useCallback(
     (confirm?: boolean) =>
@@ -148,6 +182,9 @@ export const CleanupDialog: FC<{
   }, [body]);
 
   const run = useCallback(async () => {
+    if (!acked && !ticked) {
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch('/media/cleanup', {
@@ -164,12 +201,13 @@ export const CleanupDialog: FC<{
           (result.remaining ? ` ${result.remaining} more match: run Clean up again.` : ''),
         'success'
       );
+      writeFlag(CLEANUP_ACK_KEY);
       onDone();
       close();
     } finally {
       setBusy(false);
     }
-  }, [body, onDone, close]);
+  }, [body, onDone, close, acked, ticked]);
 
   const blocked = preview
     ? cleanupBlockedMessage(preview.blockedScheduled, preview.blockedOther)
@@ -211,6 +249,25 @@ export const CleanupDialog: FC<{
           : cleanupPreviewMessage(preview.count, formatBytes(preview.bytes))}
         {!!blocked && <div className="mt-[6px] text-[#E7A100]">{blocked}</div>}
       </div>
+      {step === 'confirm' && (
+        <div
+          role="alert"
+          className="flex flex-col gap-[8px] rounded-[8px] border border-[#FF3F3F] bg-[#FF3F3F]/10 p-[12px] text-[14px]"
+          data-testid="cleanup-warning"
+        >
+          <div>{CLEANUP_CONFIRM_WARNING}</div>
+          {!acked && (
+            <label className="flex gap-[8px] items-start cursor-pointer">
+              <input
+                type="checkbox"
+                checked={ticked}
+                onChange={(e) => setTicked(e.target.checked)}
+              />
+              <span>{CLEANUP_ACK_LABEL}</span>
+            </label>
+          )}
+        </div>
+      )}
       <div className="flex justify-end gap-[8px]">
         <button
           onClick={close}
@@ -228,7 +285,9 @@ export const CleanupDialog: FC<{
           </button>
         ) : (
           <button
-            disabled={!preview || !preview.count || busy}
+            disabled={
+              !preview || !preview.count || busy || (!acked && !ticked)
+            }
             onClick={run}
             className="cursor-pointer h-[44px] px-[16px] rounded-[8px] bg-[#FF3F3F] text-white disabled:opacity-50"
           >
@@ -260,5 +319,41 @@ export const useCleanupDialog = (onDone: () => void) => {
         ),
       }),
     [modals, onDone, t]
+  );
+};
+
+// One-time notice when the 30-day expiry is switched on (the server reports
+// retentionMode 'on'). Dismissed per browser; shown on every page of the app.
+export const RetentionNotice: FC = () => {
+  const { data } = useMediaUsage();
+  const [dismissed, setDismissed] = useState(true);
+  useEffect(() => {
+    setDismissed(readFlag(RETENTION_NOTICE_KEY));
+  }, []);
+  if (dismissed || !data || data.retentionMode !== 'on') {
+    return null;
+  }
+  return (
+    <div
+      role="alert"
+      className="mx-[16px] my-[8px] flex gap-[12px] items-start rounded-[8px] border border-[#E7A100] bg-[#E7A100]/10 px-[12px] py-[10px] text-[14px]"
+      data-testid="retention-notice"
+    >
+      <div className="flex-1 flex flex-col gap-[4px]">
+        <div className="font-[600]">{RETENTION_NOTICE_TITLE}</div>
+        {RETENTION_NOTICE_LINES.map((line) => (
+          <div key={line}>{line}</div>
+        ))}
+      </div>
+      <button
+        onClick={() => {
+          writeFlag(RETENTION_NOTICE_KEY);
+          setDismissed(true);
+        }}
+        className="cursor-pointer underline font-[600] whitespace-nowrap"
+      >
+        Got it
+      </button>
+    </div>
   );
 };
