@@ -15,6 +15,8 @@ import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permis
 import { ApiTags } from '@nestjs/swagger';
 import { NotEnoughScopesFilter } from '@gitroom/nestjs-libraries/integrations/integration.missing.scopes';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
+import { isPendingConnectCode } from '@gitroom/nestjs-libraries/integrations/social/moltbook.registration';
+import { moltbookRegistration } from '@gitroom/backend/api/routes/moltbook.registration.wiring';
 import { AuthTokenDetails } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { NotEnoughScopes } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import {
@@ -111,6 +113,23 @@ export class NoAuthIntegrationsController {
       throw new Error('Integration not allowed');
     }
 
+    // Moltbook "create a new agent for me": the browser only sends a placeholder;
+    // the real key is read from the server-side pending registration, and only
+    // once Moltbook reports the agent as claimed.
+    let connectCode: string = body.code;
+    const usesPendingMoltbook =
+      integration === 'moltbook' && isPendingConnectCode(body.code);
+    if (usesPendingMoltbook) {
+      const real = await moltbookRegistration().codeForConnect(org.id);
+      if (!real) {
+        throw new HttpException(
+          'Your Moltbook agent is not claimed yet. Finish the claim on Moltbook, then connect again.',
+          400
+        );
+      }
+      connectCode = real;
+    }
+
     const onboarding = await ioRedis.get(`onboarding:${body.state}`);
     if (onboarding) {
       await ioRedis.del(`onboarding:${body.state}`);
@@ -131,7 +150,7 @@ export class NoAuthIntegrationsController {
       try {
         const auth = await integrationProvider.authenticate(
           {
-            code: body.code,
+            code: connectCode,
             codeVerifier: getCodeVerifier,
             refresh: body.refresh,
           },
@@ -279,7 +298,7 @@ export class NoAuthIntegrationsController {
           ? AuthService.fixedEncryption(details)
           : integrationProvider.customFields
           ? AuthService.fixedEncryption(
-              Buffer.from(body.code, 'base64').toString()
+              Buffer.from(connectCode, 'base64').toString()
             )
           : integrationProvider.isChromeExtension
           ? AuthService.fixedEncryption(
@@ -287,6 +306,11 @@ export class NoAuthIntegrationsController {
             )
           : undefined
       );
+
+    if (usesPendingMoltbook) {
+      // The key is now stored as the channel credential.
+      await moltbookRegistration().clear(org.id);
+    }
 
     this._refreshIntegrationService
       .startRefreshWorkflow(org.id, createUpdate.id, integrationProvider)

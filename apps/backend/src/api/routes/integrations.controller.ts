@@ -35,6 +35,12 @@ import {
 import { timer } from '@gitroom/helpers/utils/timer';
 import { TelegramProvider } from '@gitroom/nestjs-libraries/integrations/social/telegram.provider';
 import {
+  cleanDescription,
+  MoltbookRegisterError,
+  suggestAgentName,
+} from '@gitroom/nestjs-libraries/integrations/social/moltbook.registration';
+import { moltbookRegistration } from '@gitroom/backend/api/routes/moltbook.registration.wiring';
+import {
   AuthorizationActions,
   Sections,
 } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
@@ -550,5 +556,63 @@ export class IntegrationsController {
   @Get('/telegram/updates')
   async getUpdates(@Query() query: { word: string; id?: number }) {
     return new TelegramProvider().getBotId(query);
+  }
+
+  // ---- Moltbook: create the agent inside the connect modal ----
+  // The agent key stays on the server (encrypted in Redis, per organization).
+  // These endpoints never return it; the connect step reads it back itself.
+
+  private async moltbookAllowed(org: Organization) {
+    if (
+      !this._integrationManager.isAvailableTo(
+        'moltbook',
+        org.id,
+        await this._earlyAccessService.approvedProviders(org.id)
+      )
+    ) {
+      throw new Error('Integration not allowed');
+    }
+  }
+
+  @Post('/moltbook/register')
+  @CheckPolicies([AuthorizationActions.Create, Sections.CHANNEL])
+  async moltbookRegister(
+    @GetOrgFromRequest() org: Organization,
+    @Body() body: { name?: string; description?: string }
+  ) {
+    await this.moltbookAllowed(org);
+    try {
+      return {
+        ok: true,
+        ...(await moltbookRegistration().start(
+          org.id,
+          String(body?.name || ''),
+          cleanDescription(String(body?.description || ''), org.name)
+        )),
+      };
+    } catch (err: any) {
+      if (err instanceof MoltbookRegisterError) {
+        return {
+          ok: false,
+          kind: err.kind,
+          error: err.message,
+          retryAfterSeconds: err.retryAfterSeconds,
+        };
+      }
+      return { ok: false, kind: 'unavailable', error: 'Registration failed. Try again.' };
+    }
+  }
+
+  // Current pending registration for this organization (resume / poll).
+  @Get('/moltbook/pending')
+  @CheckPolicies([AuthorizationActions.Create, Sections.CHANNEL])
+  async moltbookPending(@GetOrgFromRequest() org: Organization) {
+    await this.moltbookAllowed(org);
+    const view = await moltbookRegistration().view(org.id);
+    return {
+      ...view,
+      suggestedName: suggestAgentName(org.name),
+      suggestedDescription: cleanDescription('', org.name),
+    };
   }
 }

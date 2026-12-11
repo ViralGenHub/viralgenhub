@@ -20,6 +20,7 @@ import { browserLabel } from '@gitroom/helpers/utils/browser.extension';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { object, string } from 'yup';
 import { yupResolver } from '@hookform/resolvers/yup';
+import { MoltbookConnect } from '@gitroom/frontend/components/launches/moltbook.connect';
 import { web3List } from '@gitroom/frontend/components/launches/web3/web3.list';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import clsx from 'clsx';
@@ -844,12 +845,27 @@ export const AddProviderComponent: FC<{
               <div
                 {...(isMobile ? { className: 'h-full bg-black p-[20px]' } : {})}
               >
-                <CustomVariables
-                  identifier={identifier}
-                  gotoUrl={(url: string) => router.push(url)}
-                  variables={customFields}
-                  onboarding={onboarding}
-                />
+                {identifier === 'moltbook' ? (
+                  <MoltbookConnect
+                    gotoUrl={(url: string) => router.push(url)}
+                    onboarding={onboarding}
+                    haveKey={
+                      <CustomVariables
+                        identifier={identifier}
+                        gotoUrl={(url: string) => router.push(url)}
+                        variables={customFields}
+                        onboarding={onboarding}
+                      />
+                    }
+                  />
+                ) : (
+                  <CustomVariables
+                    identifier={identifier}
+                    gotoUrl={(url: string) => router.push(url)}
+                    variables={customFields}
+                    onboarding={onboarding}
+                  />
+                )}
               </div>
             ),
           });
