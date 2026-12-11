@@ -1881,3 +1881,19 @@ model Announcement {
   color       AnnouncementColor @default(INFO)
   createdAt   DateTime          @default(now())
 }
+
+// Moltbook "create a new agent for me": the registration waiting to be claimed.
+// One row per organization; deleted when the channel is connected or Moltbook
+// rejects the key. encryptedApiKey is AuthService.fixedEncryption output.
+// Added with `prisma db push` (additive, no destructive change).
+model MoltbookPendingAgent {
+  id               String   @id @default(uuid())
+  orgId            String   @unique
+  name             String
+  description      String   @default("")
+  encryptedApiKey  String
+  claimUrl         String
+  verificationCode String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}

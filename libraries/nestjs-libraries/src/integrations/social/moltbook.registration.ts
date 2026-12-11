@@ -5,7 +5,7 @@ import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/s
 //   POST /agents/register {name, description} -> {agent:{api_key, claim_url, verification_code}}
 //   GET  /agents/status (Bearer key)          -> {status:'pending_claim'|'claimed'}
 // The api_key is never returned to the browser and never logged: it is written
-// (encrypted) to the pending store before anything is shown, and only read back
+// (encrypted) to the pending table before anything is shown, and only read back
 // server-side when the connect finishes.
 const API = 'https://www.moltbook.com/api/v1';
 
@@ -253,24 +253,42 @@ export type PendingView = {
   status?: AgentStatus;
 };
 
+export type PendingStoreRow = {
+  orgId: string;
+  name: string;
+  description: string;
+  encryptedApiKey: string;
+  claimUrl: string;
+  verificationCode: string;
+  createdAt?: Date;
+};
+
+// Satisfied by MoltbookPendingRepository (database table).
+export type PendingStore = {
+  get(orgId: string): Promise<PendingStoreRow | null | undefined>;
+  save(row: PendingStoreRow): Promise<any>;
+  delete(orgId: string): Promise<any>;
+};
+
 export type PendingDeps = {
-  redis: {
-    get(key: string): Promise<any>;
-    set(key: string, value: string, ...args: any[]): Promise<any>;
-    del(key: string): Promise<any>;
-  };
+  store: PendingStore;
   encrypt: (v: string) => string;
   decrypt: (v: string) => string;
 };
 
-const pendingKey = (orgId: string) => `moltbook:pending:${orgId}`;
-
 export const createMoltbookRegistration = (deps: PendingDeps) => {
   const read = async (orgId: string): Promise<PendingRecord | undefined> => {
-    const stored = await deps.redis.get(pendingKey(orgId));
-    if (!stored) return undefined;
+    const row = await deps.store.get(orgId);
+    if (!row) return undefined;
     try {
-      return JSON.parse(deps.decrypt(stored));
+      return {
+        name: row.name,
+        description: row.description,
+        apiKey: deps.decrypt(row.encryptedApiKey),
+        claimUrl: row.claimUrl,
+        verificationCode: row.verificationCode,
+        createdAt: row.createdAt ? new Date(row.createdAt).getTime() : Date.now(),
+      };
     } catch (err) {
       return undefined;
     }
@@ -293,7 +311,7 @@ export const createMoltbookRegistration = (deps: PendingDeps) => {
       if (existing) {
         const status = await checkAgentStatus(existing.apiKey);
         if (status !== 'rejected') return view(existing, status);
-        await deps.redis.del(pendingKey(orgId));
+        await deps.store.delete(orgId);
       }
 
       const agent = await registerAgent(name, description);
@@ -306,8 +324,15 @@ export const createMoltbookRegistration = (deps: PendingDeps) => {
       let saved = false;
       for (let attempt = 0; attempt < 3 && !saved; attempt++) {
         try {
-          // No expiry: the key must outlive a closed tab.
-          await deps.redis.set(pendingKey(orgId), deps.encrypt(JSON.stringify(record)));
+          // No expiry: the key must outlive a closed tab (and a Redis restart).
+          await deps.store.save({
+            orgId,
+            name: record.name,
+            description: record.description,
+            encryptedApiKey: deps.encrypt(record.apiKey),
+            claimUrl: record.claimUrl,
+            verificationCode: record.verificationCode,
+          });
           saved = (await read(orgId))?.apiKey === agent.apiKey;
         } catch (err) {
           saved = false;
@@ -328,7 +353,7 @@ export const createMoltbookRegistration = (deps: PendingDeps) => {
       const status = await checkAgentStatus(r.apiKey);
       if (status === 'rejected') {
         // The key no longer works, so keeping it protects nothing.
-        await deps.redis.del(pendingKey(orgId));
+        await deps.store.delete(orgId);
         return { pending: false };
       }
       return view(r, status);
@@ -344,7 +369,7 @@ export const createMoltbookRegistration = (deps: PendingDeps) => {
     },
 
     async clear(orgId: string) {
-      await deps.redis.del(pendingKey(orgId));
+      await deps.store.delete(orgId);
     },
   };
 };

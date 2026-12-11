@@ -48,6 +48,7 @@ import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integration
 import { OAuthRepository } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.repository';
 import { OAuthService } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.service';
 import { AnnouncementsRepository } from '@gitroom/nestjs-libraries/database/prisma/announcements/announcements.repository';
+import { MoltbookPendingRepository } from '@gitroom/nestjs-libraries/database/prisma/moltbook/moltbook.pending.repository';
 import { AnnouncementsService } from '@gitroom/nestjs-libraries/database/prisma/announcements/announcements.service';
 import { ErrorsRepository } from '@gitroom/nestjs-libraries/database/prisma/errors/errors.repository';
 import { ErrorsService } from '@gitroom/nestjs-libraries/database/prisma/errors/errors.service';
@@ -115,6 +116,7 @@ import { EarlyAccessService } from '@gitroom/nestjs-libraries/database/prisma/ea
     OAuthService,
     VideoManager,
     AnnouncementsRepository,
+    MoltbookPendingRepository,
     AnnouncementsService,
     ErrorsRepository,
     ErrorsService,

@@ -16,6 +16,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { NotEnoughScopesFilter } from '@gitroom/nestjs-libraries/integrations/integration.missing.scopes';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { isPendingConnectCode } from '@gitroom/nestjs-libraries/integrations/social/moltbook.registration';
+import { MoltbookPendingRepository } from '@gitroom/nestjs-libraries/database/prisma/moltbook/moltbook.pending.repository';
 import { moltbookRegistration } from '@gitroom/backend/api/routes/moltbook.registration.wiring';
 import { AuthTokenDetails } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { NotEnoughScopes } from '@gitroom/nestjs-libraries/integrations/social.abstract';
@@ -36,7 +37,8 @@ export class NoAuthIntegrationsController {
     private _integrationService: IntegrationService,
     private _refreshIntegrationService: RefreshIntegrationService,
     private _organizationService: OrganizationService,
-    private _earlyAccessService: EarlyAccessService
+    private _earlyAccessService: EarlyAccessService,
+    private _moltbookPending: MoltbookPendingRepository
   ) {}
 
   @Get('/')
@@ -120,7 +122,7 @@ export class NoAuthIntegrationsController {
     const usesPendingMoltbook =
       integration === 'moltbook' && isPendingConnectCode(body.code);
     if (usesPendingMoltbook) {
-      const real = await moltbookRegistration().codeForConnect(org.id);
+      const real = await moltbookRegistration(this._moltbookPending).codeForConnect(org.id);
       if (!real) {
         throw new HttpException(
           'Your Moltbook agent is not claimed yet. Finish the claim on Moltbook, then connect again.',
@@ -309,7 +311,7 @@ export class NoAuthIntegrationsController {
 
     if (usesPendingMoltbook) {
       // The key is now stored as the channel credential.
-      await moltbookRegistration().clear(org.id);
+      await moltbookRegistration(this._moltbookPending).clear(org.id);
     }
 
     this._refreshIntegrationService

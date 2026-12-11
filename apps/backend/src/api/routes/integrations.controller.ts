@@ -39,6 +39,7 @@ import {
   MoltbookRegisterError,
   suggestAgentName,
 } from '@gitroom/nestjs-libraries/integrations/social/moltbook.registration';
+import { MoltbookPendingRepository } from '@gitroom/nestjs-libraries/database/prisma/moltbook/moltbook.pending.repository';
 import { moltbookRegistration } from '@gitroom/backend/api/routes/moltbook.registration.wiring';
 import {
   AuthorizationActions,
@@ -57,7 +58,8 @@ export class IntegrationsController {
     private _integrationService: IntegrationService,
     private _postService: PostsService,
     private _refreshIntegrationService: RefreshIntegrationService,
-    private _earlyAccessService: EarlyAccessService
+    private _earlyAccessService: EarlyAccessService,
+    private _moltbookPending: MoltbookPendingRepository
   ) {}
 
   @Post('/provider/:id/connect')
@@ -584,7 +586,7 @@ export class IntegrationsController {
     try {
       return {
         ok: true,
-        ...(await moltbookRegistration().start(
+        ...(await moltbookRegistration(this._moltbookPending).start(
           org.id,
           String(body?.name || ''),
           cleanDescription(String(body?.description || ''), org.name)
@@ -608,7 +610,7 @@ export class IntegrationsController {
   @CheckPolicies([AuthorizationActions.Create, Sections.CHANNEL])
   async moltbookPending(@GetOrgFromRequest() org: Organization) {
     await this.moltbookAllowed(org);
-    const view = await moltbookRegistration().view(org.id);
+    const view = await moltbookRegistration(this._moltbookPending).view(org.id);
     return {
       ...view,
       suggestedName: suggestAgentName(org.name),

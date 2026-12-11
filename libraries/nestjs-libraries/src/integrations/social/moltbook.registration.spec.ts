@@ -33,13 +33,15 @@ describe('Moltbook in-app registration', () => {
   const raw = (text: string, status = 200) => new Response(text, { status });
 
   const memory = () => {
-    const data = new Map<string, string>();
+    const data = new Map<string, any>();
     return {
       data,
-      redis: {
-        get: async (k: string) => data.get(k),
-        set: async (k: string, v: string) => (data.set(k, v), 'OK'),
-        del: async (k: string) => (data.delete(k), 1),
+      store: {
+        get: async (orgId: string) => data.get(orgId) ?? null,
+        save: async (row: any) => (
+          data.set(row.orgId, { ...row, createdAt: new Date() }), row
+        ),
+        delete: async (orgId: string) => (data.delete(orgId), undefined),
       },
       encrypt: (v: string) => Buffer.from(v).toString('hex'),
       decrypt: (v: string) => Buffer.from(v, 'hex').toString(),
@@ -159,15 +161,20 @@ describe('Moltbook in-app registration', () => {
         verificationCode: 'reef-X4B2',
       });
       // stored encrypted, key present only in the decrypted record
-      const stored = m.data.get('moltbook:pending:org1')!;
-      expect(stored).not.toContain('moltbook_secret123');
-      expect(m.decrypt(stored)).toContain('moltbook_secret123');
+      const stored = m.data.get('org1')!;
+      expect(JSON.stringify(stored)).not.toContain('moltbook_secret123');
+      expect(m.decrypt(stored.encryptedApiKey)).toBe('moltbook_secret123');
+      expect(stored).toMatchObject({
+        name: 'my_agent',
+        claimUrl: 'https://www.moltbook.com/claim/moltbook_claim_x',
+        verificationCode: 'reef-X4B2',
+      });
     });
 
     it('fails loudly if the key cannot be saved', async () => {
       const m = memory();
-      m.redis.set = async () => {
-        throw new Error('redis down');
+      m.store.save = async () => {
+        throw new Error('db down');
       };
       fetchMock.mockResolvedValueOnce(json(ok));
       await expect(
