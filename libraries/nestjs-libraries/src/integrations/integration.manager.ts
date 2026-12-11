@@ -90,10 +90,27 @@ export class IntegrationManager {
   // provider through the new provider's OAuth and migrates the channel in
   // place, keeping its id, scheduled posts and settings.
   isHiddenProvider(identifier: string) {
-    return (process.env.HIDDEN_PROVIDERS || '')
+    return (
+      this.isWithdrawnProvider(identifier) ||
+      (process.env.HIDDEN_PROVIDERS || '')
+        .split(',')
+        .map((p) => p.trim())
+        .includes(identifier)
+    );
+  }
+
+  // WITHDRAWN_PROVIDERS: providers we no longer offer, not even as "coming
+  // soon" or "preview" (11 Dec 2026: VK, whose return date nobody knows, and
+  // Medium, which no longer issues API keys to new applicants). Hidden always,
+  // never listed in any tier, no waitlist. The code stays so a provider can come
+  // back: set WITHDRAWN_PROVIDERS=none (or a shorter list) and use unhide.sh.
+  isWithdrawnProvider(identifier: string) {
+    const raw = process.env.WITHDRAWN_PROVIDERS;
+    const list = (raw === undefined ? 'vk,medium' : raw)
       .split(',')
       .map((p) => p.trim())
-      .includes(identifier);
+      .filter(Boolean);
+    return list.includes(identifier);
   }
 
   private envList(name: string) {
@@ -107,6 +124,7 @@ export class IntegrationManager {
   // yet; the add-channel screen shows them with a waitlist instead.
   isComingSoonProvider(identifier: string) {
     return (
+      !this.isWithdrawnProvider(identifier) &&
       this.isHiddenProvider(identifier) &&
       this.envList('COMING_SOON_PROVIDERS').includes(identifier)
     );
@@ -120,6 +138,7 @@ export class IntegrationManager {
   // connect endpoints open.
   isPreviewListed(identifier: string) {
     return (
+      !this.isWithdrawnProvider(identifier) &&
       this.isHiddenProvider(identifier) &&
       !this.isComingSoonProvider(identifier) &&
       this.envList('PREVIEW_PROVIDERS').includes(identifier)
@@ -142,6 +161,7 @@ export class IntegrationManager {
   isStaffProvider(identifier: string, orgId?: string) {
     return (
       !!orgId &&
+      !this.isWithdrawnProvider(identifier) &&
       this.isHiddenProvider(identifier) &&
       this.envList('STAFF_PROVIDERS').includes(identifier) &&
       this.envList('PREVIEW_ORGS').includes(orgId)

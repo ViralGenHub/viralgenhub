@@ -132,6 +132,43 @@ describe('IntegrationManager tiers', () => {
     });
   });
 
+  describe('WITHDRAWN_PROVIDERS (VK and Medium by default)', () => {
+    beforeEach(() => {
+      process.env.HIDDEN_PROVIDERS = 'vk,medium,mewe';
+      process.env.PREVIEW_PROVIDERS = 'medium';
+      process.env.COMING_SOON_PROVIDERS = 'vk,mewe';
+      process.env.STAFF_PROVIDERS = 'vk';
+      delete process.env.WITHDRAWN_PROVIDERS;
+    });
+    afterEach(() => {
+      delete process.env.WITHDRAWN_PROVIDERS;
+      delete process.env.STAFF_PROVIDERS;
+    });
+
+    it('never lists vk or medium in any tier, even if the env still names them', async () => {
+      expect(manager.isComingSoonProvider('vk')).toBe(false);
+      expect(manager.isPreviewListed('medium')).toBe(false);
+      expect(manager.isAvailableTo('vk', 'org-env', ['vk'])).toBe(false);
+      expect(manager.isAvailableTo('medium', 'org-env', ['medium'])).toBe(
+        false
+      );
+      const r: any = await manager.getPreviewIntegrations('org-env');
+      expect(r.social.map((p: any) => p.identifier)).toEqual(['mewe']);
+    });
+
+    it('stays hidden even when removed from HIDDEN_PROVIDERS', () => {
+      process.env.HIDDEN_PROVIDERS = 'mewe';
+      expect(manager.isHiddenProvider('vk')).toBe(true);
+      expect(manager.isHiddenProvider('x')).toBe(false);
+    });
+
+    it('can be switched back on with WITHDRAWN_PROVIDERS=none', () => {
+      process.env.WITHDRAWN_PROVIDERS = 'none';
+      expect(manager.isComingSoonProvider('vk')).toBe(true);
+      expect(manager.isPreviewListed('medium')).toBe(true);
+    });
+  });
+
   it('lets the TikTok composer call creatorInfo but not internal methods', () => {
     expect(manager.isPublicFunction('tiktok', 'creatorInfo')).toBe(true);
     expect(manager.isPublicFunction('tiktok', 'refreshToken')).toBe(false);
