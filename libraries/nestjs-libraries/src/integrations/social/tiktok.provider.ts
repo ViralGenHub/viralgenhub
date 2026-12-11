@@ -1,4 +1,8 @@
 import {
+  MediaRangeError,
+  readMediaRange,
+} from '@gitroom/nestjs-libraries/upload/media.range.reader';
+import {
   AnalyticsData,
   AuthTokenDetails,
   PendingCheckResponse,
@@ -880,34 +884,26 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     };
   }
 
-  // Returns a streaming body for the [start, end] byte range of the media so we
-  // never hold the whole file in memory: a ranged GET for remote URLs, a ranged
-  // read stream for local files (our own uploads included, see localUploadPath).
-  private async tiktokChunkStream(media: string, start: number, end: number) {
+  // Returns the [start, end] byte range of the media, read from R2 directly
+  // (S3 GetObject with a Range) or through a validated, retried Range GET, and
+  // checked byte for byte (206, Content-Range, exact length) before it is sent.
+  // A chunk is at most 64 MB (single-chunk files) and normally 10 MB.
+  private async tiktokChunkStream(
+    media: string,
+    start: number,
+    end: number,
+    videoSize?: number
+  ) {
     const path = localUploadPath(media) || media;
     if (path.indexOf('http') === 0) {
-      // identity encoding so the store keeps content-length and can answer
-      // with the requested range, matching every other media read
-      const response = await fetch(path, {
-        headers: {
-          Range: `bytes=${start}-${end}`,
-          'accept-encoding': 'identity',
-        },
-        dispatcher: getSsrfSafeDispatcher(),
-      } as any);
-
-      // A store that ignores Range (200 with the full file) or answers with an
-      // error page would corrupt the upload at this offset.
-      if (response.status !== 206) {
-        throw new BadBody(
-          'tiktok-error-upload',
-          '{}',
-          '{}',
-          'The media storage did not return the requested byte range, please try again'
-        );
+      try {
+        return await readMediaRange(path, start, end, { total: videoSize });
+      } catch (err) {
+        if (err instanceof MediaRangeError) {
+          throw new BadBody('tiktok-error-upload', '{}', '{}', err.message);
+        }
+        throw err;
       }
-
-      return response.body;
     }
 
     return createReadStream(this.localMediaPath(path, 'tiktok-error-upload'), {
@@ -933,7 +929,12 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
         i === totalChunkCount - 1 ? videoSize - 1 : start + chunkSize - 1;
       const contentLength = end - start + 1;
 
-      const body = await this.tiktokChunkStream(path, start, end);
+      const body = await this.tiktokChunkStream(
+        path,
+        start,
+        end,
+        videoSize
+      );
 
       const upload = await fetch(uploadUrl, {
         method: 'PUT',

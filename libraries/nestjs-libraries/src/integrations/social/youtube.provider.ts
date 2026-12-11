@@ -1,4 +1,9 @@
 import {
+  MediaRangeError,
+  readMediaRange,
+  readMediaSize,
+} from '@gitroom/nestjs-libraries/upload/media.range.reader';
+import {
   AnalyticsData,
   AuthTokenDetails,
   PendingCheckResponse,
@@ -462,7 +467,38 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   // always be asked whether the video was created (the "unknown outcome" cure).
   // ---------------------------------------------------------------------------
   // YouTube requires chunk sizes to be a multiple of 256KB (except the last).
-  private static readonly YOUTUBE_CHUNK_SIZE = 8 * 1024 * 1024;
+  private static readonly YOUTUBE_CHUNK_ALIGN = 256 * 1024;
+  // 8 MB by default, YOUTUBE_CHUNK_MB overrides it (rounded down to a multiple
+  // of 256 KB, never below 1 MB or above 64 MB). Each chunk is read into memory
+  // whole, checked byte for byte and only then sent, so it can also be re-sent.
+  private static get YOUTUBE_CHUNK_SIZE() {
+    const mb = Number(process.env.YOUTUBE_CHUNK_MB);
+    const bytes =
+      Number.isFinite(mb) && mb > 0
+        ? Math.min(64, Math.max(1, mb)) * 1024 * 1024
+        : 8 * 1024 * 1024;
+    return (
+      Math.floor(bytes / YoutubeProvider.YOUTUBE_CHUNK_ALIGN) *
+      YoutubeProvider.YOUTUBE_CHUNK_ALIGN
+    );
+  }
+
+  // Last byte (inclusive) of the next chunk that starts at `from`. Every chunk
+  // but the last must be a multiple of 256 KB long: when Google committed an
+  // offset that is not aligned (it reports what it kept), the chunk end is
+  // pulled back so the chunk LENGTH is still a multiple, and the final chunk
+  // simply runs to the end of the file.
+  static youtubeChunkEnd(from: number, videoSize: number) {
+    const align = YoutubeProvider.YOUTUBE_CHUNK_ALIGN;
+    const size = YoutubeProvider.YOUTUBE_CHUNK_SIZE;
+    let stop = Math.min(from + size, videoSize);
+    if (stop < videoSize) {
+      const length = stop - from;
+      const aligned = length - (length % align);
+      stop = from + (aligned > 0 ? aligned : align);
+    }
+    return stop - 1;
+  }
   // Keep each upload batch well below the 10-minute activity timeout, the
   // workflow calls finalizePost again for the remaining bytes.
   private static readonly YOUTUBE_UPLOAD_BATCH_MS = 4 * 60 * 1000;
@@ -472,63 +508,60 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   private async youtubeMediaSize(media: string): Promise<number> {
     const path = localUploadPath(media) || media;
     if (path.indexOf('http') === 0) {
-      // the media path is user-influenced, keep the SSRF-safe dispatcher that
-      // this.fetch applies to every other outbound request. identity encoding
-      // so content-length matches the bytes a later GET actually streams
-      // (fetch transparently decompresses encoded bodies).
+      // our own R2 bucket is asked through the S3 API, anything else with a
+      // validated HEAD (identity encoding, retried)
       setHeartbeatDetails(`youtube: media size ${stripQuery(path)}`);
-      const head = await fetch(path, {
-        method: 'HEAD',
-        headers: { 'accept-encoding': 'identity' },
-        dispatcher: getSsrfSafeDispatcher(),
-      } as any);
-      const length = head.headers.get('content-length');
-      if (!length) {
-        throw new BadBody(
-          this.identifier,
-          '{}',
-          '{}',
-          'Could not determine the video size for the YouTube upload'
-        );
+      try {
+        return await readMediaSize(path);
+      } catch (err) {
+        if (err instanceof MediaRangeError) {
+          throw new BadBody(
+            this.identifier,
+            '{}',
+            '{}',
+            `Could not determine the video size for the YouTube upload: ${err.message}`
+          );
+        }
+        throw err;
       }
-      return Number(length);
     }
 
     return statSync(this.localMediaPath(path, this.identifier)).size;
   }
 
-  // Returns a streaming body for the [start, end] byte range of the media so we
-  // never hold the whole file in memory: a ranged GET for remote URLs, a ranged
-  // read stream for local files.
-  private async youtubeChunkStream(media: string, start: number, end: number) {
+  // Returns the [start, end] byte range of the media. Remote files come from
+  // R2 directly (S3 GetObject with a Range) or, for any other URL, a validated
+  // and retried Range GET: 206, matching Content-Range, exact byte count. The
+  // old code accepted only a 206 from the public CDN URL, and Cloudflare answers
+  // 200 (whole file) for objects too big for its cache, so a 570 MB film failed
+  // with "did not return the requested byte range". Local files are a ranged
+  // read stream.
+  private async youtubeChunkStream(
+    media: string,
+    start: number,
+    end: number,
+    videoSize?: number
+  ) {
     const path = localUploadPath(media) || media;
     if (path.indexOf('http') === 0) {
-      // identity encoding so the store keeps content-length and can answer
-      // with the requested range: a transformed (compressed) response loses
-      // its length, and a length-less object is answered with the full body.
       setHeartbeatDetails(
         `youtube: read media ${start}-${end} ${stripQuery(path)}`
       );
-      const response = await fetch(path, {
-        headers: {
-          Range: `bytes=${start}-${end}`,
-          'accept-encoding': 'identity',
-        },
-        dispatcher: getSsrfSafeDispatcher(),
-      } as any);
-
-      // A store that ignores Range (200 with the full file) or answers with an
-      // error page would corrupt the upload at this offset.
-      if (response.status !== 206) {
-        throw new BadBody(
-          this.identifier,
-          '{}',
-          '{}',
-          'The media storage did not return the requested byte range, please try again'
-        );
+      try {
+        return await readMediaRange(path, start, end, { total: videoSize });
+      } catch (err) {
+        if (err instanceof MediaRangeError) {
+          // retried already. A transient failure (storage hiccup, stall) is a
+          // plain error: the workflow probes the session and resumes from the
+          // committed offset. A permanent one (200 for a range, 404, 416)
+          // fails the post with the real reason.
+          if (err.retryable) {
+            throw new Error(err.message);
+          }
+          throw new BadBody(this.identifier, '{}', '{}', err.message);
+        }
+        throw err;
       }
-
-      return response.body;
     }
 
     return createReadStream(this.localMediaPath(path, this.identifier), {
@@ -774,15 +807,15 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
             };
           }
 
-          const end =
-            Math.min(
-              uploaded + YoutubeProvider.YOUTUBE_CHUNK_SIZE,
-              pendingData.videoSize
-            ) - 1;
+          const end = YoutubeProvider.youtubeChunkEnd(
+            uploaded,
+            pendingData.videoSize
+          );
           const body = await this.youtubeChunkStream(
             pendingData.path,
             uploaded,
-            end
+            end,
+            pendingData.videoSize
           );
 
           setHeartbeatDetails('youtube: upload chunk to google');
