@@ -17,6 +17,11 @@ const BROWSER =
     ? process.env.EXT_BROWSER
     : 'chromium';
 
+// EXT_SKOOL=off builds without the Skool provider (no cookie access, no skool.com host).
+// Used for a Safari build that must not ship the Skool feature (App Review 5.2.2) until
+// Skool's written permission exists. Default: Skool on.
+const SKOOL = process.env.EXT_SKOOL !== 'off';
+
 const entry: Record<string, string> = {
   background: resolve(__dirname, 'src/background.ts'),
 };
@@ -28,6 +33,7 @@ export default defineConfig({
   define: {
     __ALLOWED_ORIGINS__: JSON.stringify(ALLOWED_ORIGINS),
     __BROWSER__: JSON.stringify(BROWSER),
+    __SKOOL__: JSON.stringify(SKOOL),
   },
   build: {
     outDir: resolve(__dirname, 'dist'),
