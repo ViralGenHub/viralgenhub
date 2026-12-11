@@ -15,6 +15,13 @@ import {
 import sharp from 'sharp';
 import { createReadStream, readFileSync, statSync } from 'fs';
 import { Readable } from 'stream';
+import {
+  MediaRangeError,
+  readMediaRange,
+  readMediaSize,
+  r2DirectKey,
+  streamMediaDirect,
+} from '@gitroom/nestjs-libraries/upload/media.range.reader';
 
 // Media reads answer headers in well under a second and the chunk sizes the
 // providers ask for finish in under two, with the slowest healthy read we
@@ -329,6 +336,15 @@ export abstract class SocialAbstract {
   // are read from disk (localUploadPath), never back through the CDN.
   protected async mediaSize(path: string, identifier = ''): Promise<number> {
     path = localUploadPath(path) || path;
+    if (path.indexOf('http') === 0 && r2DirectKey(path)) {
+      // our own R2 bucket: ask the S3 API, not the CDN in front of it
+      setHeartbeatDetails(`media size ${stripQuery(path)}`);
+      try {
+        return await readMediaSize(path);
+      } catch (err) {
+        throw this.mediaReadFailure(err, identifier);
+      }
+    }
     if (path.indexOf('http') === 0) {
       // the media path is user-influenced, keep the SSRF-safe dispatcher that
       // this.fetch applies to every other outbound request. identity encoding
@@ -378,6 +394,20 @@ export abstract class SocialAbstract {
     return filePath;
   }
 
+  // Turns a media read failure into the error the user sees: the reader's
+  // message already names the file, its size, the range and the HTTP status.
+  protected mediaReadFailure(err: unknown, identifier = '') {
+    if (err instanceof MediaRangeError) {
+      return new BadBody(
+        identifier,
+        JSON.stringify({ status: err.status }),
+        Buffer.from('{}'),
+        err.message
+      );
+    }
+    return err;
+  }
+
   // Reads a single [start, end] byte range into memory. Used by providers whose
   // chunked-upload APIs require a Buffer per segment: only one small chunk is
   // resident at a time, never the whole file.
@@ -385,62 +415,17 @@ export abstract class SocialAbstract {
     path: string,
     start: number,
     end: number,
-    identifier = '',
-    retried = false
+    identifier = ''
   ): Promise<Buffer> {
     path = localUploadPath(path) || path;
     if (path.indexOf('http') === 0) {
-      setHeartbeatDetails(
-        `media chunk ${start}-${end} ${stripQuery(path)}`
-      );
+      setHeartbeatDetails(`media chunk ${start}-${end} ${stripQuery(path)}`);
       try {
-        const response = await fetch(path, {
-          headers: {
-            Range: `bytes=${start}-${end}`,
-            'accept-encoding': 'identity',
-          },
-          dispatcher: getSsrfSafeDispatcher(),
-          // The store answers the headers in well under a second and then
-          // stops mid-body. Without a deadline that read never settles, and
-          // the activity keeps its worker slot until the process restarts: a
-          // startToCloseTimeout fails the activity on the server but does not
-          // stop the function, which nothing here subscribes to cancellation
-          // to notice. Healthy reads of these chunk sizes finish in under 2s.
-          signal: AbortSignal.timeout(MEDIA_READ_TIMEOUT),
-        } as any);
-        // Anything but 206 means the server ignored the Range header: buffering
-        // response.body here would silently load the whole file into memory and
-        // upload corrupted chunks.
-        if (response.status !== 206) {
-          throw new BadBody(
-            identifier,
-            '{}',
-            Buffer.from('{}'),
-            `Media server did not honor the range request (status ${response.status})`
-          );
-        }
-        return Buffer.from(await response.arrayBuffer());
+        // R2 directly when the file is ours, else a validated, retried Range
+        // GET (206 + matching Content-Range + exact byte count)
+        return await readMediaRange(path, start, end);
       } catch (err) {
-        if (!isReadTimeout(err)) {
-          throw err;
-        }
-
-        // A stall is transient and nothing has been sent to the platform yet,
-        // so read the same range once more before giving up.
-        if (!retried) {
-          return this.mediaChunk(path, start, end, identifier, true);
-        }
-
-        // BadBody rather than a retryable error: the read already retried
-        // itself, and repeating the publish would re-read the same media and
-        // re-upload everything already sent while holding the provider's
-        // queue slot. The message is what the user is shown.
-        throw new BadBody(
-          identifier,
-          JSON.stringify({ timeoutMs: MEDIA_READ_TIMEOUT, start, end }),
-          Buffer.from('{}'),
-          'We could not read the media for this post, so it was not published'
-        );
+        throw this.mediaReadFailure(err, identifier);
       }
     }
 
@@ -464,6 +449,14 @@ export abstract class SocialAbstract {
     path = localUploadPath(path) || path;
     if (path.indexOf('http') !== 0) {
       return createReadStream(this.localMediaPath(path, identifier));
+    }
+
+    if (r2DirectKey(path)) {
+      try {
+        return (await streamMediaDirect(path)) as Readable;
+      } catch (err) {
+        throw this.mediaReadFailure(err, identifier);
+      }
     }
 
     // identity encoding so the streamed byte count matches the size mediaSize
