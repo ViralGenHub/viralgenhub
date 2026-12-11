@@ -19,7 +19,14 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <html>
       <head>
-        <link rel="icon" href="/favicon.ico" sizes="any" />
+        <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+        <link rel="icon" href="/favicon.png" sizes="192x192" />
+        <link
+          rel="apple-touch-icon"
+          sizes="180x180"
+          href="/icons/app/apple-touch-icon.png"
+        />
+        <meta name="application-name" content="ViralGenHub" />
       </head>
       <body
         className={clsx(jakartaSans.className, 'dark text-primary !bg-primary')}
