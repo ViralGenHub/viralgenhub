@@ -222,6 +222,7 @@ export interface SocialProvider
       validation: string;
       type: 'text' | 'password';
       hint?: string;
+      note?: string;
       optional?: boolean;
       placeholder?: string;
     }[]

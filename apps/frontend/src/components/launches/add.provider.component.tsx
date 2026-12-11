@@ -231,6 +231,7 @@ export const CustomVariables: FC<{
     validation: string;
     type: 'text' | 'password';
     hint?: string;
+    note?: string;
     optional?: boolean;
     placeholder?: string;
   }>;
@@ -346,6 +347,11 @@ export const CustomVariables: FC<{
                   type={variable.type == 'text' ? 'text' : 'password'}
                 />
               )}
+              {variable.note ? (
+                <p className="mt-[8px] text-[12px] leading-[1.5] text-textColor/70">
+                  {variable.note}
+                </p>
+              ) : null}
             </div>
           ))}
           <div>
@@ -531,6 +537,7 @@ export const AddProviderComponent: FC<{
       validation: string;
       type: 'text' | 'password';
       hint?: string;
+      note?: string;
       optional?: boolean;
     }>;
   }>;
@@ -602,6 +609,7 @@ export const AddProviderComponent: FC<{
           defaultValue?: string;
           type: 'text' | 'password';
           hint?: string;
+          note?: string;
           optional?: boolean;
         }>
       ) =>
