@@ -1,4 +1,12 @@
 import {
+  agentGuardConfig,
+  contentHash,
+  DailyCapException,
+  DuplicateContentException,
+  isAgentMethod,
+  SlotTakenException,
+} from '@gitroom/nestjs-libraries/database/prisma/posts/agent.guards';
+import {
   BadRequestException,
   HttpException,
   Injectable,
@@ -1304,6 +1312,74 @@ export class PostsService {
     );
   }
 
+  // Slot gap, duplicate text and shared daily cap. All env-driven and off by
+  // default (see agent.guards.ts). Only new 'schedule' saves are checked, and a
+  // post that is being re-saved ignores its own group.
+  private async enforceAgentGuards(
+    orgId: string,
+    body: CreatePostDto,
+    creationMethod: CreationMethod
+  ) {
+    if (body.type !== 'schedule') {
+      return;
+    }
+    const cfg = agentGuardConfig();
+    if (
+      !cfg.minSlotGapMinutes &&
+      !cfg.duplicateContentDays &&
+      !cfg.dailyCapPerChannel
+    ) {
+      return;
+    }
+    for (const post of body.posts) {
+      const integrationId = post.integration?.id;
+      const when = dayjs.utc(post.date || body.date);
+      if (!integrationId || !when.isValid()) {
+        continue;
+      }
+      const group = post.group;
+
+      if (
+        cfg.minSlotGapMinutes &&
+        (await this._postRepository.findPostsNear(
+          orgId,
+          integrationId,
+          when.toDate(),
+          cfg.minSlotGapMinutes,
+          group
+        ))
+      ) {
+        throw new SlotTakenException(cfg.minSlotGapMinutes);
+      }
+
+      if (cfg.duplicateContentDays && post.value?.[0]?.content) {
+        const hash = contentHash(post.value[0].content);
+        const recent = await this._postRepository.findRecentContent(
+          orgId,
+          integrationId,
+          dayjs.utc().subtract(cfg.duplicateContentDays, 'days').toDate(),
+          group
+        );
+        if (recent.some((r) => contentHash(r.content) === hash)) {
+          throw new DuplicateContentException(cfg.duplicateContentDays);
+        }
+      }
+
+      if (cfg.dailyCapPerChannel && isAgentMethod(creationMethod)) {
+        const used = await this._postRepository.countAgentPosts(
+          orgId,
+          integrationId,
+          when.startOf('day').toDate(),
+          when.startOf('day').add(1, 'day').toDate(),
+          group
+        );
+        if (used >= cfg.dailyCapPerChannel) {
+          throw new DailyCapException(cfg.dailyCapPerChannel);
+        }
+      }
+    }
+  }
+
   async createPost(
     orgId: string,
     body: CreatePostDto,
@@ -1312,6 +1388,7 @@ export class PostsService {
   ): Promise<any[]> {
     const postList = [];
     const batchId = uuidv4();
+    await this.enforceAgentGuards(orgId, body, creationMethod);
     for (const post of body.posts) {
       if (
         (body.type === 'schedule' || body.type === 'now') &&
@@ -1839,7 +1916,8 @@ export class PostsService {
       orgId,
       findTimes.length ? findTimes : [120, 400, 700],
       dayjs.utc().startOf('day'),
-      0
+      0,
+      integrationId
     );
   }
 
@@ -1856,7 +1934,8 @@ export class PostsService {
     orgId: string,
     times: number[],
     date: dayjs.Dayjs,
-    daysChecked: number
+    daysChecked: number,
+    integrationId?: string
   ): Promise<string> {
     // stop searching after a year so an empty times list can never recurse forever
     if (daysChecked > 365) {
@@ -1869,7 +1948,9 @@ export class PostsService {
     const list = await this._postRepository.getPostsCountsByDates(
       orgId,
       times,
-      date
+      date,
+      integrationId,
+      agentGuardConfig().minSlotGapMinutes
     );
 
     if (!list.length) {
@@ -1877,7 +1958,8 @@ export class PostsService {
         orgId,
         times,
         date.add(1, 'day'),
-        daysChecked + 1
+        daysChecked + 1,
+        integrationId
       );
     }
 

@@ -3,6 +3,7 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { HttpException, Injectable } from '@nestjs/common';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
+import { IdempotencyService } from '@gitroom/nestjs-libraries/services/idempotency.service';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { AllProvidersSettings } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/all.providers.settings';
@@ -32,7 +33,8 @@ const attachmentUrl = z
 export class IntegrationSchedulePostTool implements AgentToolInterface {
   constructor(
     private _postsService: PostsService,
-    private _integrationService: IntegrationService
+    private _integrationService: IntegrationService,
+    private _idempotencyService: IdempotencyService
   ) {}
   name = 'integrationSchedulePostTool';
 
@@ -65,6 +67,13 @@ On success, each item in output contains a previewUrl the user can open to see t
 If validation fails, the result contains output.errors describing what to fix; the call can be retried with corrected parameters.
 `,
       inputSchema: z.object({
+        idempotencyKey: z
+          .string()
+          .max(200)
+          .optional()
+          .describe(
+            'Optional. A unique string for this request. If the same key is sent again within 24 hours, the original result is returned and nothing new is created. Use it when retrying after a timeout.'
+          ),
         socialPost: z
           .array(
             z.object({
@@ -93,7 +102,7 @@ If validation fails, the result contains output.errors describing what to fix; t
                     content: z
                       .string()
                       .describe(
-                        "The content of the post, HTML, Each line must be wrapped in <p> here is the possible tags: h1, h2, h3, u, strong, li, ul, p (you can't have u and strong together), img (<img src=\"...\">) only when the integration rules say pictures go inside the content, and span only for a mention in the exact format given by a mention tool from the integrationSchema tools"
+                        'The content of the post, HTML, Each line must be wrapped in <p> here is the possible tags: h1, h2, h3, u, strong, li, ul, p (you can\'t have u and strong together), img (<img src="...">) only when the integration rules say pictures go inside the content, and span only for a mention in the exact format given by a mention tool from the integrationSchema tools'
                       ),
                     attachments: z
                       .array(attachmentUrl)
@@ -137,159 +146,174 @@ If validation fails, the result contains output.errors describing what to fix; t
             })
           )
           .or(z.object({ errors: z.string() })),
+        replayed: z
+          .boolean()
+          .optional()
+          .describe(
+            'True when this is the stored result of an earlier call with the same idempotencyKey'
+          ),
       }),
       execute: async (inputData, context) => {
         checkAuth(inputData, context);
         const organizationId = JSON.parse(
           (context?.requestContext as any)?.get('organization') as string
         ).id;
-        const finalOutput = [];
-
-        const integrations = {} as Record<string, Integration>;
-        for (const platform of inputData.socialPost) {
-          integrations[platform.integrationId] =
-            await this._integrationService.getIntegrationById(
-              organizationId,
-              platform.integrationId
-            );
-
-          // Same server-side validation as the dashboard / public API
-          // (settings DTO + media checkValidity + empty / too-long content).
-          const settings = platform.settings.reduce(
-            (acc: AllProvidersSettings, s: { key: string; value: any }) => ({
-              ...acc,
-              [s.key]: s.value,
-            }),
-            {} as AllProvidersSettings
-          );
-
-          const [validation] = await this._postsService.validatePosts(
-            organizationId,
-            [
-              {
-                integration: { id: platform.integrationId },
-                settings,
-                value: platform.postsAndComments.map((p: any) => ({
-                  content: p.content,
-                  image: (p.attachments || []).map((path: string) => ({
-                    path,
-                  })),
-                })),
-              },
-            ]
-          );
-
-          if (validation.emptyContent) {
-            return {
-              output: {
-                errors: `${validation.name}: Your post should have at least one character or one image.`,
-              },
-            };
-          }
-
-          if (platform.type !== 'draft') {
-            if (!validation.valid) {
-              return {
-                output: {
-                  errors: `${validation.name}: ${
-                    validation.settingsError || 'Please fix your settings'
-                  }, please fix it, and try integrationSchedulePostTool again.`,
-                },
-              };
-            }
-
-            if (validation.errors !== true) {
-              return {
-                output: {
-                  errors: `${validation.name}: ${validation.errors}, please fix it, and try integrationSchedulePostTool again.`,
-                },
-              };
-            }
-
-            if (validation.tooLong) {
-              return {
-                output: {
-                  errors: `${validation.name}: The maximum characters is ${validation.maximumCharacters}, please fix it, and try integrationSchedulePostTool again.`,
-                },
-              };
-            }
-          }
-        }
-
-        const bodies: CreatePostDto[] = [];
-        for (const post of inputData.socialPost) {
-          const integration = integrations[post.integrationId];
-
-          if (!integration) {
-            throw new Error('Integration not found');
-          }
-
-          bodies.push({
-            date: post.date,
-            type: post.type as 'draft' | 'schedule' | 'now',
-            shortLink: post.shortLink,
-            tags: [],
-            posts: [
-              {
-                integration,
-                group: makeId(10),
-                settings: post.settings.reduce(
-                  (acc: AllProvidersSettings, s: { key: string; value: any }) => ({
-                    ...acc,
-                    [s.key]: s.value,
-                  }),
-                  {
-                    __type: integration.providerIdentifier,
-                  } as AllProvidersSettings
-                ),
-                value: post.postsAndComments.map((p: any) => ({
-                  content: p.content,
-                  id: makeId(10),
-                  delay: 0,
-                  image: p.attachments.map((p: any) => ({
-                    id: makeId(10),
-                    path: p,
-                  })),
-                })),
-              },
-            ],
-          });
-        }
-
-        // Same plan caps as the dashboard / public API, checked for every
-        // post before any is created
-        try {
-          await this._postsService.checkPlanPostsLimits(organizationId, bodies);
-        } catch (err) {
-          if (err instanceof HttpException && err.getStatus() === 402) {
-            return {
-              output: {
-                errors: err.message,
-              },
-            };
-          }
-          throw err;
-        }
-
-        for (const body of bodies) {
-          const output = await this._postsService.createPost(
-            organizationId,
-            body,
-            'MCP'
-          );
-          // Same public preview page the calendar "Preview Post" button opens.
-          finalOutput.push(
-            ...output.map((p) => ({
-              ...p,
-              previewUrl: `${process.env.FRONTEND_URL}/p/${p.postId}?share=true`,
-            }))
-          );
-        }
-
-        return {
-          output: finalOutput,
-        };
+        const { result, replayed } = await this._idempotencyService.run(
+          organizationId,
+          inputData.idempotencyKey,
+          () => this.schedule(inputData, organizationId)
+        );
+        return replayed ? { ...result, replayed: true } : result;
       },
     });
+  }
+
+  private async schedule(inputData: any, organizationId: string): Promise<any> {
+    const finalOutput = [];
+
+    const integrations = {} as Record<string, Integration>;
+    for (const platform of inputData.socialPost) {
+      integrations[platform.integrationId] =
+        await this._integrationService.getIntegrationById(
+          organizationId,
+          platform.integrationId
+        );
+
+      // Same server-side validation as the dashboard / public API
+      // (settings DTO + media checkValidity + empty / too-long content).
+      const settings = platform.settings.reduce(
+        (acc: AllProvidersSettings, s: { key: string; value: any }) => ({
+          ...acc,
+          [s.key]: s.value,
+        }),
+        {} as AllProvidersSettings
+      );
+
+      const [validation] = await this._postsService.validatePosts(
+        organizationId,
+        [
+          {
+            integration: { id: platform.integrationId },
+            settings,
+            value: platform.postsAndComments.map((p: any) => ({
+              content: p.content,
+              image: (p.attachments || []).map((path: string) => ({
+                path,
+              })),
+            })),
+          },
+        ]
+      );
+
+      if (validation.emptyContent) {
+        return {
+          output: {
+            errors: `${validation.name}: Your post should have at least one character or one image.`,
+          },
+        };
+      }
+
+      if (platform.type !== 'draft') {
+        if (!validation.valid) {
+          return {
+            output: {
+              errors: `${validation.name}: ${
+                validation.settingsError || 'Please fix your settings'
+              }, please fix it, and try integrationSchedulePostTool again.`,
+            },
+          };
+        }
+
+        if (validation.errors !== true) {
+          return {
+            output: {
+              errors: `${validation.name}: ${validation.errors}, please fix it, and try integrationSchedulePostTool again.`,
+            },
+          };
+        }
+
+        if (validation.tooLong) {
+          return {
+            output: {
+              errors: `${validation.name}: The maximum characters is ${validation.maximumCharacters}, please fix it, and try integrationSchedulePostTool again.`,
+            },
+          };
+        }
+      }
+    }
+
+    const bodies: CreatePostDto[] = [];
+    for (const post of inputData.socialPost) {
+      const integration = integrations[post.integrationId];
+
+      if (!integration) {
+        throw new Error('Integration not found');
+      }
+
+      bodies.push({
+        date: post.date,
+        type: post.type as 'draft' | 'schedule' | 'now',
+        shortLink: post.shortLink,
+        tags: [],
+        posts: [
+          {
+            integration,
+            group: makeId(10),
+            settings: post.settings.reduce(
+              (acc: AllProvidersSettings, s: { key: string; value: any }) => ({
+                ...acc,
+                [s.key]: s.value,
+              }),
+              {
+                __type: integration.providerIdentifier,
+              } as AllProvidersSettings
+            ),
+            value: post.postsAndComments.map((p: any) => ({
+              content: p.content,
+              id: makeId(10),
+              delay: 0,
+              image: p.attachments.map((p: any) => ({
+                id: makeId(10),
+                path: p,
+              })),
+            })),
+          },
+        ],
+      });
+    }
+
+    // Same plan caps as the dashboard / public API, checked for every
+    // post before any is created
+    try {
+      await this._postsService.checkPlanPostsLimits(organizationId, bodies);
+    } catch (err) {
+      if (err instanceof HttpException && err.getStatus() === 402) {
+        return {
+          output: {
+            errors: err.message,
+          },
+        };
+      }
+      throw err;
+    }
+
+    for (const body of bodies) {
+      const output = await this._postsService.createPost(
+        organizationId,
+        body,
+        'MCP'
+      );
+      // Same public preview page the calendar "Preview Post" button opens.
+      finalOutput.push(
+        ...output.map((p) => ({
+          ...p,
+          previewUrl: `${process.env.FRONTEND_URL}/p/${p.postId}?share=true`,
+        }))
+      );
+    }
+
+    return {
+      output: finalOutput,
+    };
   }
 }
