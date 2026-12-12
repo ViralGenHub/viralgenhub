@@ -94,16 +94,27 @@ describe('OverviewService', () => {
 
   describe('isAllowed', () => {
     const { service } = build([]);
+    const prev = { ...process.env };
+    afterEach(() => {
+      process.env = { ...prev };
+    });
     it('needs 2+ workspaces', () => {
-      expect(service.isAllowed({ isSuperAdmin: true }, 'a', 1, {})).toBe(false);
+      expect(service.isAllowed({ isSuperAdmin: true }, 'a', 1)).toBe(false);
     });
     it('allows a super admin with 2+ workspaces', () => {
-      expect(service.isAllowed({ isSuperAdmin: true }, 'a', 2, {})).toBe(true);
+      delete process.env.ENGINE_UI_ORGS;
+      delete process.env.PREVIEW_ORGS;
+      expect(service.isAllowed({ isSuperAdmin: true }, 'a', 2)).toBe(true);
     });
-    it('allows a PREVIEW_ORGS workspace, not others', () => {
-      const env = { PREVIEW_ORGS: 'x, a' };
-      expect(service.isAllowed({}, 'a', 2, env)).toBe(true);
-      expect(service.isAllowed({}, 'z', 2, env)).toBe(false);
+    it('allows an ENGINE_UI_ORGS workspace, not others', () => {
+      process.env.ENGINE_UI_ORGS = 'x, a';
+      expect(service.isAllowed({}, 'a', 2)).toBe(true);
+      expect(service.isAllowed({}, 'z', 2)).toBe(false);
+    });
+    it('falls back to PREVIEW_ORGS when ENGINE_UI_ORGS is unset', () => {
+      delete process.env.ENGINE_UI_ORGS;
+      process.env.PREVIEW_ORGS = 'a';
+      expect(service.isAllowed({}, 'a', 2)).toBe(true);
     });
   });
 });

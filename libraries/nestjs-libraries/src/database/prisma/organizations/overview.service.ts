@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
+import { engineUiOrgs } from '@gitroom/nestjs-libraries/services/engine.features';
 import { OverviewRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/overview.repository';
 
 export interface OverviewRow {
@@ -18,12 +19,6 @@ export interface OverviewResponse {
   workspaces: OverviewRow[];
 }
 
-const envList = (value?: string) =>
-  String(value || '')
-    .split(',')
-    .map((p) => p.trim())
-    .filter(Boolean);
-
 @Injectable()
 export class OverviewService {
   constructor(
@@ -31,20 +26,19 @@ export class OverviewService {
     private _overviewRepository: OverviewRepository
   ) {}
 
-  // Visible to a platform admin, or from a workspace listed in PREVIEW_ORGS
-  // (the tester list), and only when the user belongs to 2+ workspaces.
+  // Visible to a platform admin, or from a workspace listed in ENGINE_UI_ORGS
+  // (falls back to PREVIEW_ORGS), and only when the user belongs to 2+ workspaces.
   isAllowed(
     user: { isSuperAdmin?: boolean | null },
     currentOrgId: string | undefined,
-    workspaceCount: number,
-    env: Record<string, string | undefined> = process.env
+    workspaceCount: number
   ) {
     if (workspaceCount < 2) {
       return false;
     }
     return (
       !!user.isSuperAdmin ||
-      (!!currentOrgId && envList(env.PREVIEW_ORGS).includes(currentOrgId))
+      (!!currentOrgId && engineUiOrgs().includes(currentOrgId))
     );
   }
 

@@ -6,7 +6,6 @@ import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { MenuItem } from '@gitroom/frontend/components/new-layout/menu-item';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
-import { useOverviewEnabled } from '@gitroom/frontend/components/overview/use.overview.enabled';
 import { AgentMediaModal } from '@gitroom/frontend/components/layout/agent.media.modal';
 
 interface MenuItemInterface {
@@ -25,7 +24,6 @@ export const useMenuItem = () => {
   const t = useT();
   const { openModal } = useModals();
   const user = useUser();
-  const overviewEnabled = useOverviewEnabled();
 
   const handleAgentMediaClick = useCallback(() => {
     openModal({
@@ -57,32 +55,6 @@ export const useMenuItem = () => {
         </svg>
       ),
       path: '/launches',
-    },
-    {
-      name: t('ideas', 'Ideas'),
-      icon: (
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          width="20"
-          height="21"
-          viewBox="0 0 24 24"
-          fill="none"
-        >
-          <path
-            d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.2 1.1 2V16h5v-.2c0-.8.5-1.5 1.1-2A6 6 0 0 0 12 3Z"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      ),
-      path: '/ideas',
-      // Engine screens: staff preview shows it for listed workspaces only; in
-      // tiers mode every plan sees it, locked below Creator. The routes check
-      // the same gate on the server, hiding is never the control.
-      hide: !user?.engineUi?.ideas && !user?.engineUi?.locked?.ideas,
-      locked: !user?.engineUi?.ideas && !!user?.engineUi?.locked?.ideas,
     },
     {
       name: 'Agent',
@@ -125,6 +97,79 @@ export const useMenuItem = () => {
         </svg>
       ),
       path: '/analytics',
+    },
+    {
+      name: t('overview', 'Overview'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <path
+            d="M3 5h18M3 12h18M3 19h18"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+      path: '/overview',
+      // Portfolio overview: the server decides (2+ workspaces and a platform
+      // admin or PREVIEW_ORGS workspace) via GET /user/overview/enabled.
+      hide: !user?.engineUi?.overview,
+    },
+    {
+      name: t('ideas', 'Ideas'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="20"
+          height="21"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <path
+            d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.2 1.1 2V16h5v-.2c0-.8.5-1.5 1.1-2A6 6 0 0 0 12 3Z"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+      path: '/ideas',
+      // Engine screens: staff preview shows it for listed workspaces only; in
+      // tiers mode every plan sees it, locked below Creator. The routes check
+      // the same gate on the server, hiding is never the control.
+      hide: !user?.engineUi?.ideas && !user?.engineUi?.locked?.ideas,
+      locked: !user?.engineUi?.ideas && !!user?.engineUi?.locked?.ideas,
+    },
+    {
+      name: t('results', 'Results'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="20"
+          height="20"
+          viewBox="0 0 20 20"
+          fill="none"
+        >
+          <path
+            d="M3 17V10M10 17V3M17 17V7"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+      path: '/results',
+      // staff preview: only workspaces in ENGINE_UI_ORGS (see /user/self)
+      hide: !user?.engineUi?.results,
     },
     {
       name: t('media', 'Media'),
@@ -312,30 +357,6 @@ export const useMenuItem = () => {
       requireBilling: true,
       // ViralGenHub: Postiz's affiliate programme, not ours.
       hide: true,
-    },
-    {
-      name: t('overview', 'Overview'),
-      icon: (
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          width="20"
-          height="20"
-          viewBox="0 0 24 24"
-          fill="none"
-        >
-          <path
-            d="M3 5h18M3 12h18M3 19h18"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      ),
-      path: '/overview',
-      // Portfolio overview: the server decides (2+ workspaces and a platform
-      // admin or PREVIEW_ORGS workspace) via GET /user/overview/enabled.
-      hide: !overviewEnabled,
     },
     {
       name: t('admin', 'Admin'),

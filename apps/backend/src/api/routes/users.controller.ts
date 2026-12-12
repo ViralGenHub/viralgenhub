@@ -40,6 +40,7 @@ import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import { EngineFeatures } from '@gitroom/nestjs-libraries/services/engine.features';
 import {
   AuthorizationActions,
   Sections,
@@ -145,9 +146,9 @@ export class UsersController {
       allowTrial: organization?.allowTrial && TRIALS_ENABLED,
       streakSince: organization?.streakSince || null,
       // Engine screens: booleans only (and `locked` in tiers mode). `overview`
-      // is wired by vgh/portfolio-overview; the menu item stays hidden until then.
+      // is per user: 2+ workspaces and (platform admin or an engine-UI workspace).
       engineUi: {
-        overview: false,
+        overview: await this._overviewService.canView(user, organization?.id),
         ...engineUiForSelf(organization as any, user),
       },
       publicApi:

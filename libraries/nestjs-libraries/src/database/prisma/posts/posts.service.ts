@@ -320,7 +320,9 @@ export class PostsService {
     orgId: string,
     postId: string,
     date: number,
-    forceRefresh = false
+    forceRefresh = false,
+    // Outcome snapshots need to tell a provider failure from "no numbers"
+    throwErrors = false
   ): Promise<AnalyticsData[] | { missing: true }> {
     const post = await this._postRepository.getPostById(postId, orgId);
     if (!post || !post.releaseId) {
@@ -349,6 +351,9 @@ export class PostsService {
         getIntegration
       );
       if (!data) {
+        if (throwErrors) {
+          throw new Error('Channel token could not be refreshed');
+        }
         return [];
       }
 
@@ -362,6 +367,9 @@ export class PostsService {
         }
       } else {
         await this._integrationService.disconnectChannel(orgId, getIntegration);
+        if (throwErrors) {
+          throw new Error('Channel was disconnected');
+        }
         return [];
       }
     }
@@ -394,12 +402,36 @@ export class PostsService {
     } catch (e) {
       // Retry once with a refreshed token
       if (e instanceof RefreshToken && !forceRefresh) {
-        return this.checkPostAnalytics(orgId, postId, date, true);
+        return this.checkPostAnalytics(orgId, postId, date, true, throwErrors);
       }
       console.log(e);
+      if (throwErrors) {
+        throw e;
+      }
     }
 
     return [];
+  }
+
+  // One normalised numbers snapshot of a published post for the Results
+  // outcomes. Goes through the same provider path (and token-refresh retry) as
+  // checkPostAnalytics; provider failures throw so the caller can record ERROR.
+  async fetchPostMetrics(orgId: string, postId: string) {
+    const post = await this._postRepository.getPostById(postId, orgId);
+    if (!post || !post.releaseId) {
+      return { supported: false as const, missing: true, data: [] as AnalyticsData[] };
+    }
+    const provider = this._integrationManager.getSocialIntegration(
+      post.integration.providerIdentifier
+    );
+    if (!provider?.postAnalytics) {
+      return { supported: false as const, missing: false, data: [] as AnalyticsData[] };
+    }
+    const data = await this.checkPostAnalytics(orgId, postId, 7, false, true);
+    if (!Array.isArray(data)) {
+      return { supported: true as const, missing: true, data: [] as AnalyticsData[] };
+    }
+    return { supported: true as const, missing: false, data };
   }
 
   async getStatistics(orgId: string, id: string) {
