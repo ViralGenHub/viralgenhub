@@ -31,6 +31,11 @@ model Organization {
   credits             Credits[]
   clippings           Clipping[]
   customers           Customer[]
+  agents              Agent[]
+  agentActivity       AgentActivity[]
+  // What happens when two agents want the same slot or channel (Connected agents spec)
+  agentConflictPolicy AgentConflictPolicy  @default(all_draft)
+  agentsPausedAt      DateTime?
   errors              Errors[]
   earlyAccess         EarlyAccess[]
   github              GitHub[]
@@ -132,6 +137,8 @@ model User {
   sendFailureEmails     Boolean              @default(true)
   sendStreakEmails      Boolean              @default(true)
   oauthAuthorizations   OAuthAuthorization[]
+  agentsCreated         Agent[]
+  earlyAccess           EarlyAccess[]
 
   @@unique([email, providerName])
   @@index([lastReadNotifications])
@@ -140,7 +147,6 @@ model User {
   @@index([lastOnline])
   @@index([pictureId])
   @@index([deletedAt])
-  earlyAccess           EarlyAccess[]
 }
 
 model UsedCodes {
@@ -491,6 +497,9 @@ model Post {
   submittedForOrganizationId String?
   approvedSubmitForOrder     APPROVED_SUBMIT_FOR_ORDER @default(NO)
   creationMethod             CreationMethod            @default(UNKNOWN)
+  // The agent (named key or OAuth grant) that made this post; null for people and legacy org-key calls
+  createdByAgentId           String?
+  createdByAgent             Agent?                    @relation(fields: [createdByAgentId], references: [id])
   lastMessageId              String?
   intervalInDays             Int?
   error                      String?
@@ -520,6 +529,7 @@ model Post {
   @@index([intervalInDays])
   @@index([approvedSubmitForOrder])
   @@index([creationMethod])
+  @@index([createdByAgentId])
   @@index([lastMessageId])
   @@index([createdAt])
   @@index([updatedAt])
@@ -1759,6 +1769,7 @@ model OAuthAuthorization {
   oauthApp            OAuthApp     @relation(fields: [oauthAppId], references: [id])
   user                User         @relation(fields: [userId], references: [id])
   organization        Organization @relation(fields: [organizationId], references: [id])
+  agent               Agent?
 
   @@unique([oauthAppId, userId, organizationId])
   @@index([accessToken])
@@ -1871,4 +1882,85 @@ model Announcement {
   description String
   color       AnnouncementColor @default(INFO)
   createdAt   DateTime          @default(now())
+}
+
+// Connected agents (docs/ops/2026-12-12-connected-agents-spec.md).
+// One row per connection that acts on a workspace: a named API key or an OAuth grant.
+// The legacy Organization.apiKey stays as is and has no Agent row until migrated.
+model Agent {
+  id                    String              @id @default(uuid())
+  organizationId        String
+  label                 String
+  kind                  AgentKind
+  // set when kind = oauth; one Agent per OAuthAuthorization
+  oauthAuthorizationId  String?             @unique
+  // sha256 of the key, never the key itself; null for oauth agents
+  keyHash               String?             @unique
+  // first characters shown in the UI, e.g. "vgh_ab12"
+  keyPrefix             String?
+  level                 AgentLevel          @default(draft_only)
+  // [] = every customer group / channel; otherwise customer ids
+  scopeCustomerIds      Json                @default("[]")
+  // {"postsPerDayPerChannel":3,"allowedHours":{"from":8,"to":22,"tz":"UTC"},"noXEngagement":true}
+  caps                  Json                @default("{}")
+  // customer ids this agent is the primary agent for
+  primaryForCustomerIds Json                @default("[]")
+  status                AgentStatus         @default(active)
+  lastUsedAt            DateTime?
+  createdById           String
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  deletedAt             DateTime?
+  organization          Organization        @relation(fields: [organizationId], references: [id])
+  oauthAuthorization    OAuthAuthorization? @relation(fields: [oauthAuthorizationId], references: [id])
+  createdBy             User                @relation(fields: [createdById], references: [id])
+  posts                 Post[]
+  activity              AgentActivity[]
+
+  @@index([organizationId])
+  @@index([organizationId, status])
+  @@index([deletedAt])
+}
+
+model AgentActivity {
+  id             String       @id @default(uuid())
+  organizationId String
+  agentId        String
+  // e.g. create_draft, schedule, downgraded_to_draft, blocked_cap, paused, revoked, read
+  action         String
+  // what it touched, e.g. "post:<id>" or "integration:<id>"
+  target         String?
+  // ok | downgraded | blocked | error
+  result         String
+  at             DateTime     @default(now())
+  meta           Json?
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  agent          Agent        @relation(fields: [agentId], references: [id])
+
+  @@index([organizationId, at])
+  @@index([agentId, at])
+}
+
+enum AgentKind {
+  oauth
+  key
+}
+
+enum AgentLevel {
+  read_only
+  draft_only
+  schedule_with_approval
+  autonomous_within_caps
+}
+
+enum AgentStatus {
+  active
+  paused
+  revoked
+}
+
+enum AgentConflictPolicy {
+  primary_wins
+  all_draft
+  first_come_within_caps
 }
