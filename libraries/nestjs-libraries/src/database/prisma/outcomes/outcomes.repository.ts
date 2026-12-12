@@ -249,12 +249,13 @@ export class OutcomesRepository {
   }
 
   // Non-deleted posts of the organization carrying a tag with this name.
-  postsWithTag(orgId: string, tagName: string) {
+  // marker = "<kind>:<postId>", stored by the follow-up in the draft's settings
+  postsWithFollowup(orgId: string, marker: string) {
     return this._post.model.post.findMany({
       where: {
         organizationId: orgId,
         deletedAt: null,
-        tags: { some: { tag: { name: tagName, orgId, deletedAt: null } } },
+        settings: { contains: `"__followup":${JSON.stringify(marker)}` },
       },
       select: { id: true, integrationId: true, group: true },
     });

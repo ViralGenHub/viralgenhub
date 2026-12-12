@@ -89,6 +89,14 @@ export const engineUiForSelf = (
 
 @Injectable()
 export class EngineFeatures {
+  mode() {
+    return engineUiMode();
+  }
+
+  staffOrgIds() {
+    return engineUiOrgs();
+  }
+
   isEnabled(
     feature: EngineFeature,
     org: FeatureOrg | null | undefined,

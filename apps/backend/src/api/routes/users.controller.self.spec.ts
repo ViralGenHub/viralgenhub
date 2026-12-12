@@ -58,7 +58,7 @@ describe('UsersController.getSelf', () => {
   it('adds engineUi booleans (additive) and takes overview from the overview service', async () => {
     process.env.ENGINE_UI_ORGS = 'org1';
     const controller = new UsersController(
-      {} as any, {} as any, {} as any, {} as any, {} as any,
+      {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
       { canView: async () => true } as any
     );
     const res: any = await controller.getSelf(

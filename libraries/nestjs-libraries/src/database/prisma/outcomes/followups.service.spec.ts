@@ -2,6 +2,9 @@ import 'reflect-metadata';
 jest.mock('@gitroom/nestjs-libraries/database/prisma/posts/posts.service', () => ({
   PostsService: class {},
 }));
+jest.mock('@gitroom/nestjs-libraries/database/prisma/ideas/idea.repository', () => ({
+  IdeaRepository: class {},
+}));
 jest.mock(
   '@gitroom/nestjs-libraries/database/prisma/outcomes/outcomes.repository',
   () => ({ OutcomesRepository: class {} })
@@ -30,7 +33,7 @@ const winner = {
 const make = (over: any = {}) => {
   const repo: any = {
     getPostForFollowup: jest.fn().mockResolvedValue(winner),
-    postsWithTag: jest.fn().mockResolvedValue([]),
+    postsWithFollowup: jest.fn().mockResolvedValue([]),
     postsInGroup: jest.fn().mockResolvedValue([{ integrationId: 'i1' }]),
     siblingChannels: jest.fn().mockResolvedValue([
       { id: 'i2', name: 'B', providerIdentifier: 'tiktok', customerId: 'c1', picture: null },
@@ -46,13 +49,18 @@ const make = (over: any = {}) => {
     createTag: jest.fn().mockResolvedValue({}),
     ...over.posts,
   };
-  return { service: new FollowupsService(repo, posts), repo, posts };
+  const ideas: any = {
+    getByExternalId: jest.fn().mockResolvedValue(null),
+    create: jest.fn(async (d: any) => ({ id: 'idea1', ...d })),
+    ...over.ideas,
+  };
+  return { service: new FollowupsService(repo, posts, ideas), repo, posts, ideas };
 };
 
 const bodies = (posts: any) => posts.createPost.mock.calls.map((c: any) => c[1]);
 
 describe('FollowupsService', () => {
-  it.each(['plug_reply', 'cross_post', 'sequel_idea', 'repeat'] as const)(
+  it.each(['plug_reply', 'cross_post', 'repeat'] as const)(
     '%s only creates drafts: never schedule/now, never an interval',
     async (kind) => {
       const { service, posts } = make();
@@ -94,7 +102,7 @@ describe('FollowupsService', () => {
 
   it('cross post skips channels that already have the post', async () => {
     const { service } = make({
-      repo: { postsWithTag: jest.fn().mockResolvedValue([{ integrationId: 'i2' }]) },
+      repo: { postsWithFollowup: jest.fn().mockResolvedValue([{ integrationId: 'i2' }]) },
     });
     const res = await service.create('o1', 'p1', { kind: 'cross_post' });
     expect(res.created.map((c) => c.integrationId)).toEqual(['i3']);
@@ -103,7 +111,7 @@ describe('FollowupsService', () => {
 
   it('a second click answers already created and creates nothing', async () => {
     const { service, posts } = make({
-      repo: { postsWithTag: jest.fn().mockResolvedValue([{ integrationId: 'i1' }]) },
+      repo: { postsWithFollowup: jest.fn().mockResolvedValue([{ integrationId: 'i1' }]) },
     });
     const res = await service.create('o1', 'p1', { kind: 'repeat', days: 7 });
     expect(res.alreadyCreated).toBe(true);
@@ -117,9 +125,31 @@ describe('FollowupsService', () => {
     await expect(service.create('o1', 'p1', { kind: 'repeat' })).rejects.toThrow();
   });
 
-  it('sequel is a "Part 2" starter built from the first line', async () => {
+  it('sequel creates an Idea row, not a draft, once', async () => {
+    const { service, posts, ideas } = make();
+    const res = await service.create('o1', 'p1', { kind: 'sequel_idea' });
+    expect(posts.createPost).not.toHaveBeenCalled();
+    expect(ideas.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: 'o1',
+        externalId: 'followup:sequel_idea:p1',
+        status: 'NEW',
+        topic: 'Part 2: How big is a black hole?',
+        customerId: 'c1',
+      })
+    );
+    expect(res).toMatchObject({ idea: { id: 'idea1' }, alreadyCreated: false });
+    const again = make({ ideas: { getByExternalId: jest.fn().mockResolvedValue({ id: 'idea1', deletedAt: null }) } });
+    const res2 = await again.service.create('o1', 'p1', { kind: 'sequel_idea' });
+    expect(res2.alreadyCreated).toBe(true);
+    expect(again.ideas.create).not.toHaveBeenCalled();
+  });
+
+  it('a draft carries one visible tag and the source post in its settings', async () => {
     const { service, posts } = make();
-    await service.create('o1', 'p1', { kind: 'sequel_idea' });
-    expect(bodies(posts)[0].posts[0].value[0].content).toBe('Part 2: How big is a black hole?');
+    await service.create('o1', 'p1', { kind: 'plug_reply' });
+    const [b] = bodies(posts);
+    expect(b.tags).toEqual([{ value: 'followup:plug_reply', label: 'followup:plug_reply' }]);
+    expect(b.posts[0].settings.__followup).toBe('plug_reply:p1');
   });
 });

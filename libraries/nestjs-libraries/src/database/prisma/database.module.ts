@@ -67,7 +67,6 @@ import { EarlyAccessService } from '@gitroom/nestjs-libraries/database/prisma/ea
 import { OutcomesRepository } from '@gitroom/nestjs-libraries/database/prisma/outcomes/outcomes.repository';
 import { OutcomesService } from '@gitroom/nestjs-libraries/database/prisma/outcomes/outcomes.service';
 import { FollowupsService } from '@gitroom/nestjs-libraries/database/prisma/outcomes/followups.service';
-import { EngineFeatures } from '@gitroom/nestjs-libraries/services/engine.features';
 
 @Global()
 @Module({
@@ -141,7 +140,6 @@ import { EngineFeatures } from '@gitroom/nestjs-libraries/services/engine.featur
     AdminInsightsService,
     EarlyAccessRepository,
     EarlyAccessService,
-    EngineFeatures,
     OutcomesRepository,
     OutcomesService,
     FollowupsService,

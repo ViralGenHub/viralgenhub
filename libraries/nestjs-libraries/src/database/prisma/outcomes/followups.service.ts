@@ -1,6 +1,7 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import dayjs from 'dayjs';
 import { OutcomesRepository } from '@gitroom/nestjs-libraries/database/prisma/outcomes/outcomes.repository';
+import { IdeaRepository } from '@gitroom/nestjs-libraries/database/prisma/ideas/idea.repository';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import {
   FollowupDto,
@@ -9,14 +10,17 @@ import {
 
 const TAG_COLOR = '#6B7280';
 
-// Every follow-up creates DRAFTS (type "draft"): nothing here schedules or
-// publishes, and none of it sets intervalInDays. Idempotent per
-// (post, kind, channel) through the tag `followup:<kind>:<postId>`.
+// Every follow-up creates DRAFTS (type "draft"), or for sequel_idea an Idea row
+// on the Ideas board: nothing here schedules or publishes, and none of it sets
+// intervalInDays. Each draft carries one visible tag `followup:<kind>`; the
+// source post is kept in the draft's own settings (`__followup`, "<kind>:<postId>")
+// and that is what makes it idempotent per (post, kind, channel).
 @Injectable()
 export class FollowupsService {
   constructor(
     private _outcomesRepository: OutcomesRepository,
-    private _postsService: PostsService
+    private _postsService: PostsService,
+    private _ideaRepository: IdeaRepository
   ) {}
 
   private async ensureTag(orgId: string, name: string) {
@@ -44,8 +48,13 @@ export class FollowupsService {
       throw new HttpException({ msg: 'Post not found' }, 404);
     }
     const kind: FollowupKind = body.kind;
-    const marker = `followup:${kind}:${postId}`;
-    const existing = await this._outcomesRepository.postsWithTag(
+    const marker = `${kind}:${postId}`;
+
+    if (kind === 'sequel_idea') {
+      return this.createSequelIdea(orgId, postId, post);
+    }
+
+    const existing = await this._outcomesRepository.postsWithFollowup(
       orgId,
       marker
     );
@@ -56,9 +65,8 @@ export class FollowupsService {
       .trim()
       .split('\n')[0]
       .slice(0, 100);
-    const text: Record<FollowupKind, string> = {
+    const text: Record<Exclude<FollowupKind, 'sequel_idea'>, string> = {
       plug_reply: `More on this: ${post.releaseURL || ''}`.trim(),
-      sequel_idea: `Part 2: ${firstLine}`,
       repeat: post.content,
       cross_post: post.content,
     };
@@ -100,10 +108,7 @@ export class FollowupsService {
       };
     }
 
-    const tags = [
-      await this.ensureTag(orgId, `followup:${kind}`),
-      await this.ensureTag(orgId, marker),
-    ];
+    const tags = [await this.ensureTag(orgId, `followup:${kind}`)];
     const date = (
       kind === 'repeat'
         ? dayjs(post.publishDate).add(body.days!, 'day')
@@ -129,13 +134,14 @@ export class FollowupsService {
               integration: { id: target.id },
               value: [
                 {
-                  content: text[kind],
-                  image: kind === 'plug_reply' || kind === 'sequel_idea' ? [] : image,
+                  content: text[kind as Exclude<FollowupKind, 'sequel_idea'>],
+                  image: kind === 'plug_reply' ? [] : image,
                 } as any,
               ],
               settings: {
                 ...(sameProvider ? sourceSettings : {}),
                 __type: target.providerIdentifier,
+                __followup: marker,
               },
             } as any,
           ],
@@ -147,5 +153,48 @@ export class FollowupsService {
       }
     }
     return { kind, created, skipped, alreadyCreated: false };
+  }
+
+  // "Part 2" is an idea for the board, not a draft: the user approves it there.
+  private async createSequelIdea(orgId: string, postId: string, post: any) {
+    const externalId = `followup:sequel_idea:${postId}`;
+    const existing = await this._ideaRepository.getByExternalId(orgId, externalId);
+    if (existing && !existing.deletedAt) {
+      return {
+        kind: 'sequel_idea' as const,
+        created: [] as { postId: string; integrationId: string }[],
+        idea: { id: existing.id },
+        skipped: [] as { integrationId: string; reason: string }[],
+        alreadyCreated: true,
+      };
+    }
+    const firstLine = String(post.content || '')
+      .replace(/<[^>]*>/g, ' ')
+      .trim()
+      .split('\n')[0]
+      .slice(0, 100);
+    const idea = await this._ideaRepository.create({
+      organizationId: orgId,
+      customerId: post.integration.customerId ?? null,
+      externalId,
+      contractVersion: 1,
+      status: 'NEW',
+      topic: `Part 2: ${firstLine}`.slice(0, 200),
+      sourcePlatform: post.integration.providerIdentifier,
+      sourceUrl: post.releaseURL || null,
+      sourceChannel: post.integration.name,
+      sourcePublishedAt: post.publishDate,
+      why: ['Your own post beat your normal, so a Part 2 is a safe bet.'],
+      targetPlatforms: [],
+      formatClass: 'followup',
+      provenance: { origin: 'results_followup', postId },
+    });
+    return {
+      kind: 'sequel_idea' as const,
+      created: [] as { postId: string; integrationId: string }[],
+      idea: { id: idea.id },
+      skipped: [] as { integrationId: string; reason: string }[],
+      alreadyCreated: false,
+    };
   }
 }
