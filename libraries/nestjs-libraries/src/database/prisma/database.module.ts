@@ -1,5 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { PrismaRepository, PrismaService, PrismaTransaction } from './prisma.service';
+import { OverviewService } from '@gitroom/nestjs-libraries/database/prisma/organizations/overview.service';
+import { OverviewRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/overview.repository';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
@@ -72,6 +74,8 @@ import { EarlyAccessService } from '@gitroom/nestjs-libraries/database/prisma/ea
     UsersRepository,
     OrganizationService,
     OrganizationRepository,
+    OverviewService,
+    OverviewRepository,
     SubscriptionService,
     SubscriptionRepository,
     NotificationService,

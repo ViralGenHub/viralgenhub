@@ -51,6 +51,7 @@ const build = () => {
     {} as any,
     orgService,
     userService,
+    {} as any,
     {} as any
   );
   return { controller, userService, orgService };
