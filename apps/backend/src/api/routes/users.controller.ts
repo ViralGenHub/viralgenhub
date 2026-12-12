@@ -10,6 +10,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
+import { engineUiForSelf } from '@gitroom/nestjs-libraries/services/engine.features';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { sign } from 'jsonwebtoken';
 import { Organization, User } from '@prisma/client';
@@ -143,6 +144,12 @@ export class UsersController {
         : organization?.isTrailing,
       allowTrial: organization?.allowTrial && TRIALS_ENABLED,
       streakSince: organization?.streakSince || null,
+      // Engine screens: booleans only (and `locked` in tiers mode). `overview`
+      // is wired by vgh/portfolio-overview; the menu item stays hidden until then.
+      engineUi: {
+        overview: false,
+        ...engineUiForSelf(organization as any, user),
+      },
       publicApi:
         // @ts-ignore
         organization?.users[0]?.role === 'SUPERADMIN' ||

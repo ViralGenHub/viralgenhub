@@ -47,6 +47,7 @@ model Organization {
   post                Post[]               @relation("organization")
   submittedPost       Post[]               @relation("submittedForOrg")
   sets                Sets[]
+  ideas               Idea[]
   signatures          Signatures[]
   subscription        Subscription?
   tags                Tags[]
@@ -382,6 +383,7 @@ model Customer {
   deletedAt    DateTime?
   organization Organization  @relation(fields: [orgId], references: [id])
   integrations Integration[]
+  ideas        Idea[]
 
   @@unique([orgId, name, deletedAt])
 }
@@ -1963,4 +1965,59 @@ enum AgentConflictPolicy {
   primary_wins
   all_draft
   first_come_within_caps
+}
+
+enum IdeaStatus {
+  NEW
+  APPROVED
+  MADE
+  POSTED
+  DROPPED
+}
+
+// An idea pushed by the engine (idea contract v1): our own summary and a link
+// to the source, never the source's text.
+model Idea {
+  id                String       @id @default(uuid())
+  organizationId    String
+  customerId        String?
+  externalId        String
+  contractVersion   Int          @default(1)
+  status            IdeaStatus   @default(NEW)
+  statusChangedAt   DateTime?
+  topic             String
+  claim             String?
+  sourcePlatform    String
+  sourceUrl         String?
+  sourceChannel     String?
+  sourceOutlier     Float?
+  sourcePercentile  Float?
+  sourcePublishedAt DateTime?
+  score             Float?
+  why               Json
+  factors           Json?
+  expiresAt         DateTime?
+  targetPlatforms   Json
+  formatClass       String
+  blueprintRef      String?
+  provenance        Json
+  feedback          String?
+  dropReason        String?
+  approvedByType    String?
+  approvedByUserId  String?
+  createdByAgentId  String?
+  draftGroup        String?
+  postedPostId      String?
+  lastSyncedAt      DateTime     @default(now())
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  deletedAt         DateTime?
+  organization      Organization @relation(fields: [organizationId], references: [id])
+  customer          Customer?    @relation(fields: [customerId], references: [id])
+
+  @@unique([organizationId, externalId])
+  @@index([organizationId, status, score])
+  @@index([organizationId, expiresAt])
+  @@index([lastSyncedAt])
+  @@index([deletedAt])
 }

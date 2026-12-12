@@ -19,6 +19,13 @@ export const UserContext = createContext<
       allowTrial: boolean;
       isTrailing: boolean;
       streakSince: string | null;
+      engineUi?: {
+        overview: boolean;
+        ideas: boolean;
+        results: boolean;
+        brand: boolean;
+        locked?: { ideas: boolean; results: boolean; brand: boolean };
+      };
     })
 >(undefined);
 export const ContextWrapper: FC<{

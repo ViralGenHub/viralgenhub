@@ -20,6 +20,11 @@ export interface PricingInnerInterface {
   public_api_daily_limit: number;
   webhooks: number;
   autoPost: boolean;
+  // Engine screens (Ideas, Results, Brand, Overview); only read in ENGINE_UI_MODE=tiers
+  engine_ideas?: boolean;
+  engine_results?: boolean;
+  engine_brand?: boolean;
+  engine_overview?: boolean;
 }
 export interface PricingInterface {
   [key: string]: PricingInnerInterface;
@@ -56,6 +61,10 @@ export const pricing: PricingInterface = {
     public_api_daily_limit: 100,
     webhooks: 1,
     autoPost: false,
+    engine_ideas: false,
+    engine_results: false,
+    engine_brand: false,
+    engine_overview: false,
     generate_videos: 0,
     clipping_minutes: 0,
   },
@@ -77,6 +86,10 @@ export const pricing: PricingInterface = {
     public_api_daily_limit: 0,
     webhooks: 2,
     autoPost: false,
+    engine_ideas: true,
+    engine_results: true,
+    engine_brand: true,
+    engine_overview: false,
     generate_videos: 0,
     clipping_minutes: 0,
   },
@@ -98,6 +111,10 @@ export const pricing: PricingInterface = {
     public_api_daily_limit: 0,
     webhooks: 10,
     autoPost: true,
+    engine_ideas: true,
+    engine_results: true,
+    engine_brand: true,
+    engine_overview: true,
     generate_videos: 0,
     clipping_minutes: 0,
   },
@@ -119,6 +136,10 @@ export const pricing: PricingInterface = {
     public_api_daily_limit: 0,
     webhooks: 30,
     autoPost: true,
+    engine_ideas: true,
+    engine_results: true,
+    engine_brand: true,
+    engine_overview: true,
     generate_videos: 30,
     clipping_minutes: 300,
   },
@@ -140,6 +161,10 @@ export const pricing: PricingInterface = {
     public_api_daily_limit: 0,
     webhooks: 10000,
     autoPost: true,
+    engine_ideas: true,
+    engine_results: true,
+    engine_brand: true,
+    engine_overview: true,
     generate_videos: 60,
     clipping_minutes: 600,
   },

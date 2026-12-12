@@ -22,6 +22,7 @@ module.exports = {
     '<rootDir>/libraries/helpers/src/utils/workspace.roles.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/whats.new.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/browser.extension.spec.ts',
+    '<rootDir>/apps/frontend/src/components/engine/**/*.spec.ts',
     '<rootDir>/apps/backend/src/api/routes/users.controller.*.spec.ts',
     '<rootDir>/apps/backend/src/api/routes/admin.controller.*.spec.ts',
     '<rootDir>/apps/backend/src/api/routes/admin.insights.controller.spec.ts',
