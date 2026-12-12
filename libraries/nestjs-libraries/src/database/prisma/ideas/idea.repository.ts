@@ -1,0 +1,221 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
+
+// Never return a raw row of Integration or User: explicit selects only.
+const ideaSelect = {
+  id: true,
+  customerId: true,
+  externalId: true,
+  contractVersion: true,
+  status: true,
+  statusChangedAt: true,
+  topic: true,
+  claim: true,
+  sourcePlatform: true,
+  sourceUrl: true,
+  sourceChannel: true,
+  sourceOutlier: true,
+  sourcePercentile: true,
+  sourcePublishedAt: true,
+  score: true,
+  why: true,
+  factors: true,
+  expiresAt: true,
+  targetPlatforms: true,
+  formatClass: true,
+  blueprintRef: true,
+  provenance: true,
+  feedback: true,
+  dropReason: true,
+  approvedByType: true,
+  createdByAgentId: true,
+  draftGroup: true,
+  postedPostId: true,
+  lastSyncedAt: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.IdeaSelect;
+
+export type IdeaRow = Prisma.IdeaGetPayload<{ select: typeof ideaSelect }>;
+
+export type IdeaListFilter = {
+  status?: string;
+  customerId?: string;
+  feedback?: string;
+  changedSince?: Date;
+  sort?: 'score' | 'expiry';
+  cursor?: string;
+  limit: number;
+};
+
+@Injectable()
+export class IdeaRepository {
+  constructor(
+    private _idea: PrismaRepository<'idea'>,
+    private _integration: PrismaRepository<'integration'>,
+    private _customer: PrismaRepository<'customer'>,
+    private _post: PrismaRepository<'post'>
+  ) {}
+
+  list(orgId: string, f: IdeaListFilter) {
+    return this._idea.model.idea.findMany({
+      where: {
+        organizationId: orgId,
+        deletedAt: null,
+        ...(f.status
+          ? { status: f.status.toUpperCase() as Prisma.IdeaWhereInput['status'] }
+          : {}),
+        ...(f.customerId ? { customerId: f.customerId } : {}),
+        ...(f.feedback ? { feedback: f.feedback } : {}),
+        ...(f.changedSince ? { updatedAt: { gte: f.changedSince } } : {}),
+      },
+      orderBy:
+        f.sort === 'expiry'
+          ? [{ expiresAt: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }]
+          : [{ score: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
+      take: f.limit,
+      ...(f.cursor ? { cursor: { id: f.cursor }, skip: 1 } : {}),
+      select: ideaSelect,
+    });
+  }
+
+  listForSync(orgId: string) {
+    return this._idea.model.idea.findMany({
+      where: {
+        organizationId: orgId,
+        deletedAt: null,
+        status: { in: ['APPROVED', 'MADE'] },
+      },
+      take: 200,
+      select: ideaSelect,
+    });
+  }
+
+  counts(orgId: string) {
+    return this._idea.model.idea.groupBy({
+      by: ['status'],
+      where: { organizationId: orgId, deletedAt: null },
+      _count: { _all: true },
+    });
+  }
+
+  getById(orgId: string, id: string) {
+    return this._idea.model.idea.findFirst({
+      where: { id, organizationId: orgId, deletedAt: null },
+      select: ideaSelect,
+    });
+  }
+
+  // includes a soft-deleted row: (organizationId, externalId) is unique, so a
+  // purged idea that the engine pushes again is revived, not duplicated
+  getByExternalId(orgId: string, externalId: string) {
+    return this._idea.model.idea.findFirst({
+      where: { organizationId: orgId, externalId },
+      select: { ...ideaSelect, deletedAt: true },
+    });
+  }
+
+  create(data: Prisma.IdeaUncheckedCreateInput) {
+    return this._idea.model.idea.create({ data, select: ideaSelect });
+  }
+
+  // org id in the where clause: an id from another org never matches
+  async update(
+    orgId: string,
+    id: string,
+    data: Prisma.IdeaUncheckedUpdateManyInput
+  ) {
+    const res = await this._idea.model.idea.updateMany({
+      where: { id, organizationId: orgId, deletedAt: null },
+      data,
+    });
+    return res.count;
+  }
+
+  getCustomer(orgId: string, id: string) {
+    return this._customer.model.customer.findFirst({
+      where: { id, orgId, deletedAt: null },
+      select: { id: true, name: true },
+    });
+  }
+
+  postGroup(orgId: string, postId: string) {
+    return this._post.model.post.findFirst({
+      where: { id: postId, organizationId: orgId },
+      select: { group: true },
+    });
+  }
+
+  findCustomerByName(orgId: string, name: string) {
+    return this._customer.model.customer.findFirst({
+      where: {
+        orgId,
+        deletedAt: null,
+        name: { equals: name, mode: 'insensitive' },
+      },
+      select: { id: true, name: true },
+    });
+  }
+
+  // channels an approval may draft for: this org only
+  findIntegrations(
+    orgId: string,
+    f: { ids?: string[]; customerId?: string | null }
+  ) {
+    return this._integration.model.integration.findMany({
+      where: {
+        organizationId: orgId,
+        deletedAt: null,
+        disabled: false,
+        ...(f.ids ? { id: { in: f.ids } } : {}),
+        ...(!f.ids && f.customerId ? { customerId: f.customerId } : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        providerIdentifier: true,
+        customerId: true,
+      },
+    });
+  }
+
+  // posts that carry the idea tag, newest first, for the Posted / Made sync
+  postsWithTag(orgId: string, tagName: string) {
+    return this._post.model.post.findMany({
+      where: {
+        organizationId: orgId,
+        deletedAt: null,
+        parentPostId: null,
+        tags: { some: { tag: { name: tagName, orgId, deletedAt: null } } },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        state: true,
+        group: true,
+        image: true,
+        integrationId: true,
+      },
+    });
+  }
+
+  // YouTube 30-day rule: stale ideas lose the source-derived numbers
+  async purgeStale(before: Date) {
+    const res = await this._idea.model.idea.updateMany({
+      where: {
+        deletedAt: null,
+        sourcePlatform: 'youtube',
+        lastSyncedAt: { lt: before },
+      },
+      data: {
+        sourceOutlier: null,
+        sourcePercentile: null,
+        sourceChannel: null,
+        sourceUrl: null,
+        deletedAt: new Date(),
+      },
+    });
+    return res.count;
+  }
+}

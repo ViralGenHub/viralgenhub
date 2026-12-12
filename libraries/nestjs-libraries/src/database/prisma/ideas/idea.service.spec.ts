@@ -1,0 +1,358 @@
+import 'reflect-metadata';
+jest.mock(
+  '@gitroom/nestjs-libraries/database/prisma/posts/posts.service',
+  () => ({ PostsService: class {} })
+);
+jest.mock('@gitroom/nestjs-libraries/database/prisma/sets/sets.service', () => ({
+  SetsService: class {},
+}));
+jest.mock(
+  '@gitroom/nestjs-libraries/database/prisma/signatures/signature.service',
+  () => ({ SignatureService: class {} })
+);
+jest.mock(
+  '@gitroom/nestjs-libraries/database/prisma/ideas/idea.repository',
+  () => ({ IdeaRepository: class {} })
+);
+
+import { IdeaService } from './idea.service';
+
+type Row = Record<string, any>;
+
+// In-memory stand-in for IdeaRepository that applies the same organisation
+// scoping the Prisma queries do, so a leak in the service shows up here.
+const makeRepo = () => {
+  const ideas: Row[] = [];
+  const integrations: Row[] = [];
+  const posts: Row[] = [];
+  const repo: any = {
+    ideas,
+    integrations,
+    posts,
+    getById: async (org: string, id: string) =>
+      ideas.find(
+        (i) => i.id === id && i.organizationId === org && !i.deletedAt
+      ) || null,
+    getByExternalId: async (org: string, ext: string) =>
+      ideas.find((i) => i.organizationId === org && i.externalId === ext) ||
+      null,
+    create: async (d: Row) => {
+      const row = { id: `i${ideas.length + 1}`, deletedAt: null, ...d };
+      ideas.push(row);
+      return row;
+    },
+    update: async (org: string, id: string, d: Row) => {
+      const row = ideas.find((i) => i.id === id && i.organizationId === org);
+      if (!row) return 0;
+      Object.assign(row, d);
+      return 1;
+    },
+    list: async (org: string) =>
+      ideas.filter((i) => i.organizationId === org && !i.deletedAt),
+    listForSync: async (org: string) =>
+      ideas.filter(
+        (i) =>
+          i.organizationId === org && ['APPROVED', 'MADE'].includes(i.status)
+      ),
+    findCustomerByName: async () => null,
+    getCustomer: async () => ({ id: 'c1', name: 'Example Brand' }),
+    findIntegrations: async (org: string, f: any) =>
+      integrations.filter(
+        (i) =>
+          i.organizationId === org &&
+          (!f.ids || f.ids.includes(i.id)) &&
+          (!f.customerId || i.customerId === f.customerId)
+      ),
+    postsWithTag: async (org: string, tag: string) =>
+      posts.filter((p) => p.organizationId === org && p.tag === tag),
+    postGroup: async () => ({ group: 'g1' }),
+  };
+  return repo;
+};
+
+const contract = (over: Record<string, any> = {}): any => ({
+  contract_version: 1,
+  id: 'oe_example_youtube_0123456789',
+  brand: 'Example Brand',
+  created: '2026-12-01T10:00:00Z',
+  source: {
+    platform: 'youtube',
+    url: 'https://example.com/v/1',
+    channel: 'Example Channel',
+    outlier_score: 5.2,
+    published: '2026-12-01T09:00:00Z',
+  },
+  why: ['beat its channel'],
+  score: 0.78,
+  factors: null,
+  expires_at: null,
+  target_platforms: [
+    { platform: 'tiktok', transfer_prob: 0.68, n: 41, note: '' },
+  ],
+  format_class: 'short_loop',
+  blueprint_ref: null,
+  topic: 'Example topic',
+  claim: 'Example claim',
+  status: 'new',
+  provenance: { engine: 'example', generated_at: '2026-12-01T10:00:00Z', inputs: [] },
+  ...over,
+});
+
+const make = () => {
+  const repo = makeRepo();
+  const createPost = jest.fn().mockResolvedValue([{ postId: 'p1', integration: 'ch1' }]);
+  const posts: any = {
+    createPost,
+    getTags: jest.fn().mockResolvedValue([]),
+    createTag: jest
+      .fn()
+      .mockImplementation(async (_o: string, b: any) => ({ id: `t-${b.name}`, ...b })),
+  };
+  const sets: any = {
+    getSets: jest.fn().mockResolvedValue([
+      {
+        name: 'Example Brand',
+        content: JSON.stringify({
+          posts: [{ integration: { id: 'ch1' }, settings: { __type: 'tiktok', privacy_level: 'SELF_ONLY' } }],
+        }),
+      },
+    ]),
+  };
+  const signatures: any = {
+    getDefaultSignature: jest
+      .fn()
+      .mockResolvedValue({ content: '<p>-- Example Brand</p>' }),
+  };
+  const service = new IdeaService(repo, posts, sets, signatures);
+  repo.integrations.push(
+    { id: 'ch1', organizationId: 'orgA', providerIdentifier: 'tiktok', customerId: 'c1', name: 'TT' },
+    { id: 'chB', organizationId: 'orgB', providerIdentifier: 'tiktok', customerId: null, name: 'Other' }
+  );
+  return { repo, service, createPost, posts };
+};
+
+const seedIdea = (repo: any, over: Row = {}) => {
+  const row = {
+    id: 'i1',
+    organizationId: 'orgA',
+    customerId: 'c1',
+    externalId: 'oe_example_youtube_0123456789',
+    status: 'NEW',
+    topic: 'Example topic',
+    claim: 'Example claim',
+    formatClass: 'short_loop',
+    expiresAt: null,
+    deletedAt: null,
+    targetPlatforms: [{ platform: 'tiktok', transferProb: 0.68, n: 41, note: '' }],
+    ...over,
+  };
+  repo.ideas.push(row);
+  return row;
+};
+
+describe('IdeaService org scoping', () => {
+  it('never returns, changes or approves another org\'s idea', async () => {
+    const { repo, service, createPost } = make();
+    seedIdea(repo, { id: 'iB', organizationId: 'orgB' });
+    await expect(service.get('orgA', 'iB')).rejects.toMatchObject({ status: 404 });
+    await expect(
+      service.updateStatus('orgA', 'iB', { status: 'dropped' })
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      service.approve('orgA', { id: 'u1' }, 'iB', {})
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(service.feedback('orgA', 'iB', 'more')).rejects.toBeDefined();
+    expect(createPost).not.toHaveBeenCalled();
+    expect(repo.ideas[0].status).toBe('NEW');
+    const { ideas } = await service.list('orgA', {} as any);
+    expect(ideas).toHaveLength(0);
+  });
+
+  it('rejects a channel that belongs to another org', async () => {
+    const { repo, service, createPost } = make();
+    seedIdea(repo);
+    await expect(
+      service.approve('orgA', { id: 'u1' }, 'i1', { integrationIds: ['chB'] })
+    ).rejects.toMatchObject({ response: { code: 'invalid_channel' } });
+    expect(createPost).not.toHaveBeenCalled();
+  });
+
+  it('upsert in one org does not touch the same external id in another', async () => {
+    const { repo, service } = make();
+    await service.upsertContract('orgA', contract());
+    const r = await service.upsertContract('orgB', contract());
+    expect(r.action).toBe('created');
+    expect(repo.ideas.map((i: Row) => i.organizationId).sort()).toEqual(['orgA', 'orgB']);
+  });
+});
+
+describe('IdeaService.approve', () => {
+  it('creates a draft only, with tags, Set settings and the default Signature', async () => {
+    const { repo, service, createPost } = make();
+    seedIdea(repo);
+    const res = await service.approve('orgA', { id: 'u1' }, 'i1', {});
+    expect(createPost).toHaveBeenCalledTimes(1);
+    const [orgId, body, method] = createPost.mock.calls[0];
+    expect(orgId).toBe('orgA');
+    expect(body.type).toBe('draft');
+    expect(method).toBe('WEB');
+    expect(body.tags.map((t: any) => t.label)).toEqual([
+      'idea:oe_example_youtube_0123456789',
+      'format:short_loop',
+    ]);
+    expect(body.posts).toHaveLength(1);
+    expect(body.posts[0].integration.id).toBe('ch1');
+    expect(body.posts[0].settings).toMatchObject({
+      __type: 'tiktok',
+      privacy_level: 'SELF_ONLY',
+    });
+    expect(body.posts[0].value[0].content).toContain('Example claim');
+    expect(body.posts[0].value[0].content).toContain('-- Example Brand');
+    expect(repo.ideas[0]).toMatchObject({
+      status: 'APPROVED',
+      approvedByType: 'user',
+      approvedByUserId: 'u1',
+      draftGroup: 'g1',
+    });
+    expect(res).toMatchObject({ ideaId: 'i1', group: 'g1', postIds: ['p1'] });
+  });
+
+  it('never calls createPost with any type other than draft (even when forced)', async () => {
+    const { repo, service, createPost } = make();
+    seedIdea(repo, { expiresAt: new Date('2020-01-01') });
+    await service.approve('orgA', { id: 'u1' }, 'i1', { force: true, publishDate: '2026-12-20T10:00:00Z' } as any);
+    for (const call of createPost.mock.calls) {
+      expect(call[1].type).toBe('draft');
+    }
+  });
+
+  it('leaves the idea NEW when createPost throws', async () => {
+    const { repo, service, createPost } = make();
+    seedIdea(repo);
+    createPost.mockRejectedValueOnce(new Error('boom'));
+    await expect(service.approve('orgA', { id: 'u1' }, 'i1', {})).rejects.toThrow('boom');
+    expect(repo.ideas[0].status).toBe('NEW');
+    expect(repo.ideas[0].draftGroup).toBeUndefined();
+  });
+
+  it('needs force for an expired idea (409 idea_expired)', async () => {
+    const { repo, service, createPost } = make();
+    seedIdea(repo, { expiresAt: new Date('2020-01-01') });
+    await expect(service.approve('orgA', { id: 'u1' }, 'i1', {})).rejects.toMatchObject({
+      response: { code: 'idea_expired' },
+    });
+    expect(createPost).not.toHaveBeenCalled();
+  });
+
+  it('answers no_matching_channels when nothing fits, and skips unknown platforms', async () => {
+    const { repo, service, createPost } = make();
+    seedIdea(repo, { targetPlatforms: [{ platform: 'mastodon', n: 3 }] });
+    await expect(service.approve('orgA', { id: 'u1' }, 'i1', {})).rejects.toMatchObject({
+      response: { code: 'no_matching_channels' },
+    });
+    expect(createPost).not.toHaveBeenCalled();
+  });
+
+  it('does not draft twice for the same channel on re-approve', async () => {
+    const { repo, service, createPost } = make();
+    seedIdea(repo, { status: 'APPROVED' });
+    repo.posts.push({
+      organizationId: 'orgA',
+      tag: 'idea:oe_example_youtube_0123456789',
+      integrationId: 'ch1',
+      state: 'DRAFT',
+    });
+    await expect(service.approve('orgA', { id: 'u1' }, 'i1', {})).rejects.toMatchObject({
+      response: { code: 'no_matching_channels' },
+    });
+    expect(createPost).not.toHaveBeenCalled();
+  });
+
+  it('refuses to approve a dropped idea', async () => {
+    const { repo, service } = make();
+    seedIdea(repo, { status: 'DROPPED' });
+    await expect(service.approve('orgA', { id: 'u1' }, 'i1', {})).rejects.toMatchObject({
+      response: { code: 'invalid_status' },
+    });
+  });
+});
+
+describe('IdeaService.upsertContract', () => {
+  it('is idempotent: the same payload twice leaves one row', async () => {
+    const { repo, service } = make();
+    expect((await service.upsertContract('orgA', contract())).action).toBe('created');
+    expect((await service.upsertContract('orgA', contract())).action).toBe('updated');
+    expect(repo.ideas).toHaveLength(1);
+  });
+
+  it('creates as NEW even when the contract says approved, and stores odds with n', async () => {
+    const { repo, service } = make();
+    await service.upsertContract('orgA', contract({ status: 'approved' }));
+    expect(repo.ideas[0].status).toBe('NEW');
+    expect(repo.ideas[0].targetPlatforms).toEqual([
+      { platform: 'tiktok', transferProb: 0.68, n: 41, note: '' },
+    ]);
+  });
+
+  it('never overwrites status, feedback or dropReason on update', async () => {
+    const { repo, service } = make();
+    await service.upsertContract('orgA', contract());
+    Object.assign(repo.ideas[0], { status: 'MADE', feedback: 'more', dropReason: 'x' });
+    const r = await service.upsertContract('orgA', contract({ score: 0.5, status: 'new' }));
+    expect(r.action).toBe('updated');
+    expect(repo.ideas[0]).toMatchObject({ status: 'MADE', feedback: 'more', dropReason: 'x', score: 0.5 });
+  });
+
+  it('skips a dropped idea and keeps it dropped', async () => {
+    const { repo, service } = make();
+    await service.upsertContract('orgA', contract());
+    repo.ideas[0].status = 'DROPPED';
+    const r = await service.upsertContract('orgA', contract({ score: 0.9 }));
+    expect(r).toMatchObject({ action: 'skipped', reason: 'dropped_by_user' });
+    expect(repo.ideas[0].status).toBe('DROPPED');
+    expect(repo.ideas[0].score).toBe(0.78);
+  });
+
+  it('revives a purged idea instead of colliding on the unique key', async () => {
+    const { repo, service } = make();
+    await service.upsertContract('orgA', contract());
+    repo.ideas[0].deletedAt = new Date();
+    const r = await service.upsertContract('orgA', contract());
+    expect(r.action).toBe('updated');
+    expect(repo.ideas).toHaveLength(1);
+    expect(repo.ideas[0].deletedAt).toBeNull();
+  });
+});
+
+describe('IdeaService status moves', () => {
+  it('moves an approved idea to POSTED once a tagged post is PUBLISHED', async () => {
+    const { repo, service } = make();
+    seedIdea(repo, { status: 'APPROVED' });
+    repo.posts.push({
+      organizationId: 'orgA',
+      tag: 'idea:oe_example_youtube_0123456789',
+      id: 'p9',
+      state: 'PUBLISHED',
+    });
+    await service.syncStatusFromPosts('orgA');
+    await service.syncStatusFromPosts('orgA');
+    expect(repo.ideas[0]).toMatchObject({ status: 'POSTED', postedPostId: 'p9' });
+  });
+
+  it('does not let the UI set approved or posted through PATCH', async () => {
+    const { repo, service } = make();
+    seedIdea(repo);
+    await expect(service.updateStatus('orgA', 'i1', { status: 'approved' })).rejects.toBeDefined();
+    await expect(service.updateStatus('orgA', 'i1', { status: 'posted' })).rejects.toBeDefined();
+    expect(repo.ideas[0].status).toBe('NEW');
+  });
+
+  it('drops with a reason and undoes with status new', async () => {
+    const { repo, service } = make();
+    seedIdea(repo);
+    await service.updateStatus('orgA', 'i1', { status: 'dropped', reason: 'off_niche' });
+    expect(repo.ideas[0]).toMatchObject({ status: 'DROPPED', dropReason: 'off_niche' });
+    await service.updateStatus('orgA', 'i1', { status: 'new' });
+    expect(repo.ideas[0]).toMatchObject({ status: 'NEW', dropReason: null });
+  });
+});

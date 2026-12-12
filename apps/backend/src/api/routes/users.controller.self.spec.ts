@@ -52,4 +52,24 @@ describe('UsersController.getSelf', () => {
     expect(res.id).toBe('u1');
     expect(res.orgId).toBe('org1');
   });
+
+  it('adds engineUi booleans (additive) and keeps overview off until its branch lands', async () => {
+    process.env.ENGINE_UI_ORGS = 'org1';
+    const controller = new UsersController(
+      {} as any, {} as any, {} as any, {} as any, {} as any, {} as any
+    );
+    const res: any = await controller.getSelf(
+      { id: 'u1', email: 'u@x.test', isSuperAdmin: false } as any,
+      { id: 'org1', users: [{ role: 'ADMIN' }], apiKey: 'k' } as any,
+      { cookies: {}, headers: {} } as any
+    );
+    expect(res.engineUi).toMatchObject({ ideas: true, overview: false });
+    const off: any = await controller.getSelf(
+      { id: 'u1', email: 'u@x.test', isSuperAdmin: false } as any,
+      { id: 'org9', users: [{ role: 'ADMIN' }], apiKey: 'k' } as any,
+      { cookies: {}, headers: {} } as any
+    );
+    expect(off.engineUi.ideas).toBe(false);
+    delete process.env.ENGINE_UI_ORGS;
+  });
 });

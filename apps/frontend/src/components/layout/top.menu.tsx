@@ -57,6 +57,32 @@ export const useMenuItem = () => {
       path: '/launches',
     },
     {
+      name: t('ideas', 'Ideas'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="20"
+          height="21"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <path
+            d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.2 1.1 2V16h5v-.2c0-.8.5-1.5 1.1-2A6 6 0 0 0 12 3Z"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+      path: '/ideas',
+      // Engine screens: staff preview shows it for listed workspaces only; in
+      // tiers mode every plan sees it, locked below Creator. The routes check
+      // the same gate on the server, hiding is never the control.
+      hide: !user?.engineUi?.ideas && !user?.engineUi?.locked?.ideas,
+      locked: !user?.engineUi?.ideas && !!user?.engineUi?.locked?.ideas,
+    },
+    {
       name: 'Agent',
       icon: (
         <svg
