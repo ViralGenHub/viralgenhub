@@ -9,6 +9,8 @@ import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 const TTL_SECONDS = 24 * 60 * 60;
 const PENDING = '__pending__';
 
+// TODO(WP15 wiring): scope keys per agent (idem:<org>:<agent>:<key>) once the
+// request carries the Agent id; per organisation for now.
 // Replays the first result of a create call when the same Idempotency-Key is
 // sent again for the same organisation within 24 h. Stored in Redis (the
 // codebase's store for short-lived keyed data, e.g. locks and counters), so no

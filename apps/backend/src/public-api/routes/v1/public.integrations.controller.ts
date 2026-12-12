@@ -72,7 +72,6 @@ export class PublicIntegrationsController {
   constructor(
     private _integrationService: IntegrationService,
     private _postsService: PostsService,
-    private _idempotencyService: IdempotencyService,
     private _mediaService: MediaService,
     private _notificationService: NotificationService,
     private _integrationManager: IntegrationManager,
@@ -82,7 +81,8 @@ export class PublicIntegrationsController {
     private _organizationService: OrganizationService,
     private _clippingService: ClippingService,
     private _subscriptionService: SubscriptionService,
-    private _earlyAccessService: EarlyAccessService
+    private _earlyAccessService: EarlyAccessService,
+    private _idempotencyService: IdempotencyService
   ) {}
 
   @Post('/upload')

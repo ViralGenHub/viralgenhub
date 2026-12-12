@@ -117,16 +117,66 @@ describe('PostsService.createPost guards', () => {
     expect(r.createOrUpdatePost).toHaveBeenCalled();
   });
 
-  it('refuses a duplicate text on the same channel, ignoring tags and case', async () => {
+  it('downgrades an API duplicate to draft with a reason, ignoring tags and case', async () => {
     process.env.DUPLICATE_CONTENT_DAYS = '7';
     const r = repo({
       findRecentContent: jest
         .fn()
         .mockResolvedValue([{ content: '<p>HI THERE!</p>' }]),
     });
-    await expect(
-      make(r).createPost('org', body(), 'API')
-    ).rejects.toMatchObject({ status: 409 });
+    const b = body();
+    const out = await make(r).createPost('org', b, 'API');
+    expect(r.createOrUpdatePost.mock.calls[0][0]).toBe('draft');
+    expect(out[0]).toMatchObject({ downgradedToDraft: true });
+    expect(out[0].reason).toMatch(/duplicate/);
+  });
+
+  it('never applies the guards to web posts', async () => {
+    process.env.AGENT_MIN_SLOT_GAP_MINUTES = '30';
+    process.env.DUPLICATE_CONTENT_DAYS = '7';
+    const r = repo({
+      findPostsNear: jest.fn().mockResolvedValue({ id: 'x' }),
+      findRecentContent: jest.fn().mockResolvedValue([{ content: 'hi there' }]),
+    });
+    const out = await make(r).createPost('org', body(), 'WEB');
+    expect(r.findPostsNear).not.toHaveBeenCalled();
+    expect(r.createOrUpdatePost.mock.calls[0][0]).toBe('schedule');
+    expect(out[0].downgradedToDraft).toBeUndefined();
+  });
+
+  it('two simultaneous calls on one channel cannot both pass the slot check', async () => {
+    process.env.AGENT_MIN_SLOT_GAP_MINUTES = '30';
+    const taken: string[] = [];
+    const redis = {
+      m: new Set<string>(),
+      set: async function (k: string, _v: string, ...a: any[]) {
+        if (this.m.has(k)) return null;
+        this.m.add(k);
+        return 'OK';
+      },
+      del: async function (k: string) {
+        this.m.delete(k);
+      },
+    };
+    const r = repo({
+      findPostsNear: jest.fn(async () => {
+        await new Promise((res) => setTimeout(res, 20));
+        return taken.length ? { id: 'x' } : null;
+      }),
+      createOrUpdatePost: jest.fn(async () => {
+        taken.push('p');
+        return { posts: [{ id: 'p1', state: 'QUEUE' }] };
+      }),
+    });
+    const svc = make(r) as any;
+    svc.guardRedis = redis;
+    const results = await Promise.allSettled([
+      svc.createPost('org', body(), 'API'),
+      svc.createPost('org', body(), 'MCP'),
+    ]);
+    expect(results.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+    expect(r.createOrUpdatePost).toHaveBeenCalledTimes(1);
+    expect(redis.m.size).toBe(0);
   });
 
   it('allows different text', async () => {

@@ -40,14 +40,6 @@ export class SlotTakenException extends ConflictException {
   }
 }
 
-export class DuplicateContentException extends ConflictException {
-  constructor(days: number) {
-    super(
-      `This channel already has a post with the same text from the last ${days} days. Change the text or wait.`
-    );
-  }
-}
-
 export class DailyCapException extends ConflictException {
   constructor(cap: number) {
     super(

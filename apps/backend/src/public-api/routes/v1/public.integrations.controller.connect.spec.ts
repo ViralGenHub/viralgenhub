@@ -78,7 +78,8 @@ const build = (opts: {
     {} as any,
     {} as any,
     {} as any,
-    early
+    early,
+    {} as any
   );
   return { controller, provider };
 };

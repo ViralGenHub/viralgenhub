@@ -2,7 +2,6 @@ import {
   agentGuardConfig,
   contentHash,
   DailyCapException,
-  DuplicateContentException,
   isAgentMethod,
   SlotTakenException,
 } from '@gitroom/nestjs-libraries/database/prisma/posts/agent.guards';
@@ -12,6 +11,7 @@ import {
   Injectable,
   NotFoundException,
   ValidationPipe,
+  ConflictException,
 } from '@nestjs/common';
 import { PostsRepository } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.repository';
 import { CreatePostDto } from '@gitroom/nestjs-libraries/dtos/posts/create.post.dto';
@@ -1319,17 +1319,18 @@ export class PostsService {
     orgId: string,
     body: CreatePostDto,
     creationMethod: CreationMethod
-  ) {
-    if (body.type !== 'schedule') {
-      return;
+  ): Promise<string | undefined> {
+    if (body.type !== 'schedule' || !isAgentMethod(creationMethod)) {
+      return undefined;
     }
+    let downgradeReason: string | undefined;
     const cfg = agentGuardConfig();
     if (
       !cfg.minSlotGapMinutes &&
       !cfg.duplicateContentDays &&
       !cfg.dailyCapPerChannel
     ) {
-      return;
+      return undefined;
     }
     for (const post of body.posts) {
       const integrationId = post.integration?.id;
@@ -1361,11 +1362,12 @@ export class PostsService {
           group
         );
         if (recent.some((r) => contentHash(r.content) === hash)) {
-          throw new DuplicateContentException(cfg.duplicateContentDays);
+          downgradeReason = `duplicate: this channel already has the same text within ${cfg.duplicateContentDays} days, saved as a draft instead of scheduled`;
+          continue;
         }
       }
 
-      if (cfg.dailyCapPerChannel && isAgentMethod(creationMethod)) {
+      if (cfg.dailyCapPerChannel) {
         const used = await this._postRepository.countAgentPosts(
           orgId,
           integrationId,
@@ -1378,6 +1380,47 @@ export class PostsService {
         }
       }
     }
+    if (downgradeReason) {
+      body.type = 'draft';
+    }
+    return downgradeReason;
+  }
+
+  // Redis handle, overridable in tests.
+  guardRedis: any = ioRedis;
+
+  // One short lock per channel around guard check + insert, so two simultaneous
+  // agent calls cannot both pass the slot/cap/duplicate checks.
+  private async withGuardLocks<T>(
+    integrationIds: string[],
+    fn: () => Promise<T>
+  ): Promise<T> {
+    const keys = [...new Set(integrationIds)]
+      .sort()
+      .map((i) => `guardlock:${i}`);
+    const held: string[] = [];
+    try {
+      for (const key of keys) {
+        let got = false;
+        for (let i = 0; i < 50 && !got; i++) {
+          got = (await this.guardRedis.set(key, '1', 'EX', 30, 'NX')) === 'OK';
+          if (!got) {
+            await new Promise((r) => setTimeout(r, 100));
+          }
+        }
+        if (!got) {
+          throw new ConflictException(
+            'Another post for this channel is being created right now. Retry in a moment.'
+          );
+        }
+        held.push(key);
+      }
+      return await fn();
+    } finally {
+      for (const key of held) {
+        await this.guardRedis.del(key);
+      }
+    }
   }
 
   async createPost(
@@ -1386,9 +1429,45 @@ export class PostsService {
     creationMethod: CreationMethod,
     keepGroup = false
   ): Promise<any[]> {
+    const cfg = agentGuardConfig();
+    const guarded =
+      body.type === 'schedule' &&
+      isAgentMethod(creationMethod) &&
+      (cfg.minSlotGapMinutes ||
+        cfg.duplicateContentDays ||
+        cfg.dailyCapPerChannel);
+    if (!guarded) {
+      return this.createPostUnlocked(orgId, body, creationMethod, keepGroup);
+    }
+    return this.withGuardLocks(
+      body.posts.map((p) => p.integration?.id).filter(Boolean),
+      async () => {
+        const reason = await this.enforceAgentGuards(
+          orgId,
+          body,
+          creationMethod
+        );
+        const out = await this.createPostUnlocked(
+          orgId,
+          body,
+          creationMethod,
+          keepGroup
+        );
+        return reason
+          ? out.map((o) => ({ ...o, downgradedToDraft: true, reason }))
+          : out;
+      }
+    );
+  }
+
+  private async createPostUnlocked(
+    orgId: string,
+    body: CreatePostDto,
+    creationMethod: CreationMethod,
+    keepGroup = false
+  ): Promise<any[]> {
     const postList = [];
     const batchId = uuidv4();
-    await this.enforceAgentGuards(orgId, body, creationMethod);
     for (const post of body.posts) {
       if (
         (body.type === 'schedule' || body.type === 'now') &&

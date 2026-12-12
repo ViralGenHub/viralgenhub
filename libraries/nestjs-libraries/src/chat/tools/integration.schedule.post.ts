@@ -138,6 +138,11 @@ If validation fails, the result contains output.errors describing what to fix; t
             z.object({
               postId: z.string(),
               integration: z.string(),
+              downgradedToDraft: z
+                .boolean()
+                .optional()
+                .describe('True when the post was saved as a draft instead of scheduled'),
+              reason: z.string().optional(),
               previewUrl: z
                 .string()
                 .describe(
