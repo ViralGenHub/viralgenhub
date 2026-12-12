@@ -40,6 +40,7 @@ describe('UsersController.getSelf', () => {
       {} as any,
       {} as any,
       {} as any,
+      {} as any,
       {} as any
     );
     const res: any = await controller.getSelf(

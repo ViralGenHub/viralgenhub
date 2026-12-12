@@ -20,6 +20,7 @@ import { Response, Request } from 'express';
 import { AuthService } from '@gitroom/backend/services/auth/auth.service';
 import { AuthService as AuthChecker } from '@gitroom/helpers/auth/auth.service';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
+import { OverviewService } from '@gitroom/nestjs-libraries/database/prisma/organizations/overview.service';
 import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
 import { getCookieUrlFromDomain } from '@gitroom/helpers/subdomain/subdomain.management';
 import {
@@ -54,7 +55,8 @@ export class UsersController {
     private _authService: AuthService,
     private _orgService: OrganizationService,
     private _userService: UsersService,
-    private _trackService: TrackService
+    private _trackService: TrackService,
+    private _overviewService: OverviewService
   ) {}
 
   @Get('/chatbase-token')
@@ -401,6 +403,20 @@ export class UsersController {
         users: p.users,
         subscription: p.subscription,
       }));
+  }
+
+  // Portfolio overview: one row per workspace the user is an active member of.
+  // Hidden (403) unless the user has 2+ workspaces and is a platform admin or
+  // in a PREVIEW_ORGS workspace.
+  @Get('/overview')
+  async getOverview(
+    @GetUserFromRequest() user: User,
+    @GetOrgFromRequest() organization: Organization
+  ) {
+    if (!(await this._overviewService.canView(user, organization?.id))) {
+      throw new HttpForbiddenException();
+    }
+    return this._overviewService.getOverview(user.id);
   }
 
   @Post('/change-org')

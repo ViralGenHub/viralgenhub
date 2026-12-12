@@ -940,5 +940,21 @@
   "admin_users_disable_confirm": "Disable {{email}}? Their sessions stop working immediately.",
   "admin_users_update_failed": "Update failed",
   "admin_users_disabled_ok": "User disabled",
-  "admin_users_enabled_ok": "User enabled"
+  "admin_users_enabled_ok": "User enabled",
+  "overview": "Overview",
+  "overview_title": "Overview",
+  "overview_error": "The overview could not be loaded. Try again, or check that you have two or more workspaces.",
+  "overview_retry": "Try again",
+  "overview_empty": "You have no workspaces to show.",
+  "overview_subtitle": "Every workspace you belong to. Select a row to open it.",
+  "overview_col_workspace": "Workspace",
+  "overview_col_plan": "Plan",
+  "overview_col_channels": "Channels",
+  "overview_col_disconnected": "Disconnected",
+  "overview_col_next": "Next post",
+  "overview_col_published": "Published (7 days)",
+  "overview_col_failed": "Failed (24 hours)",
+  "overview_col_drafts": "Drafts",
+  "overview_current": "current",
+  "overview_none_scheduled": "Nothing scheduled"
 }

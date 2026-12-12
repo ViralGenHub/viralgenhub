@@ -6,6 +6,7 @@ import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { MenuItem } from '@gitroom/frontend/components/new-layout/menu-item';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
+import { useWorkspaceCount } from '@gitroom/frontend/components/overview/use.workspace.count';
 import { AgentMediaModal } from '@gitroom/frontend/components/layout/agent.media.modal';
 
 interface MenuItemInterface {
@@ -24,6 +25,7 @@ export const useMenuItem = () => {
   const t = useT();
   const { openModal } = useModals();
   const user = useUser();
+  const workspaceCount = useWorkspaceCount();
 
   const handleAgentMediaClick = useCallback(() => {
     openModal({
@@ -284,6 +286,31 @@ export const useMenuItem = () => {
       requireBilling: true,
       // ViralGenHub: Postiz's affiliate programme, not ours.
       hide: true,
+    },
+    {
+      name: t('overview', 'Overview'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <path
+            d="M3 5h18M3 12h18M3 19h18"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+      path: '/overview',
+      // Portfolio overview: 2+ workspaces and a platform admin. The backend
+      // also lets a PREVIEW_ORGS workspace in, but the browser cannot see that
+      // env list, so those users reach it by URL only.
+      hide: !user?.isSuperAdmin || workspaceCount < 2,
     },
     {
       name: t('admin', 'Admin'),
