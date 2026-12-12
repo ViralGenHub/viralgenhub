@@ -279,6 +279,16 @@ export class IdeaService {
     if (idea.status !== 'NEW' && idea.status !== 'APPROVED') {
       throw new ConflictException({ code: 'invalid_status' });
     }
+    // already drafted: create nothing, hand back the existing draft group
+    if (idea.status === 'APPROVED' && idea.draftGroup) {
+      return {
+        ideaId: id,
+        group: idea.draftGroup,
+        postIds: [] as string[],
+        skippedPlatforms: [] as string[],
+        existing: true,
+      };
+    }
     if (idea.expiresAt && idea.expiresAt < new Date() && !body.force) {
       throw new ConflictException({
         code: 'idea_expired',
@@ -367,31 +377,56 @@ export class IdeaService {
       ? new Date(body.publishDate).toISOString()
       : dayjs().add(7, 'day').toISOString();
 
-    const created = await this._postsService.createPost(
-      orgId,
-      {
-        type: 'draft',
-        date,
-        tags,
-        shortLink: false,
-        posts: channels.map((c) => ({
-          integration: { id: c.id },
-          group: makeId(10),
-          settings: {
-            ...(setPosts.find((p: any) => p?.integration?.id === c.id)
-              ?.settings || {}),
-            __type: c.providerIdentifier,
-          } as any,
-          value: [{ content, id: makeId(10), delay: 0, image: [] }],
-        })),
-      },
-      CreationMethod.WEB
-    );
+    // one createPost call per channel, so a failure tells us exactly which
+    // drafts exist and they can be rolled back
+    const created: any[] = [];
+    const groups: string[] = [];
+    try {
+      for (const c of channels) {
+        const res = await this._postsService.createPost(
+          orgId,
+          {
+            type: 'draft',
+            date,
+            tags,
+            shortLink: false,
+            posts: [
+              {
+                integration: { id: c.id },
+                group: makeId(10),
+                settings: {
+                  ...(setPosts.find((p: any) => p?.integration?.id === c.id)
+                    ?.settings || {}),
+                  __type: c.providerIdentifier,
+                } as any,
+                value: [{ content, id: makeId(10), delay: 0, image: [] }],
+              },
+            ],
+          },
+          CreationMethod.WEB
+        );
+        for (const r of res || []) {
+          created.push(r);
+          const g = (await this._ideaRepository.postGroup(orgId, r.postId))
+            ?.group;
+          if (g) {
+            groups.push(g);
+          }
+        }
+      }
+    } catch (err) {
+      // soft-delete (deletedAt) the drafts this call already made; idea stays NEW
+      for (const g of groups) {
+        try {
+          await this._postsService.deletePost(orgId, g);
+        } catch (e) {}
+      }
+      throw new UnprocessableEntityException({
+        code: 'draft_creation_failed',
+      });
+    }
 
-    const first = created?.[0];
-    const group = first
-      ? (await this._ideaRepository.postGroup(orgId, first.postId))?.group
-      : null;
+    const group = groups[0] || null;
 
     await this._ideaRepository.update(orgId, id, {
       status: 'APPROVED',

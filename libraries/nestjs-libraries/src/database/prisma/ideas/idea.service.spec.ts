@@ -103,6 +103,7 @@ const make = () => {
   const createPost = jest.fn().mockResolvedValue([{ postId: 'p1', integration: 'ch1' }]);
   const posts: any = {
     createPost,
+    deletePost: jest.fn().mockResolvedValue(undefined),
     getTags: jest.fn().mockResolvedValue([]),
     createTag: jest
       .fn()
@@ -230,7 +231,9 @@ describe('IdeaService.approve', () => {
     const { repo, service, createPost } = make();
     seedIdea(repo);
     createPost.mockRejectedValueOnce(new Error('boom'));
-    await expect(service.approve('orgA', { id: 'u1' }, 'i1', {})).rejects.toThrow('boom');
+    await expect(service.approve('orgA', { id: 'u1' }, 'i1', {})).rejects.toMatchObject({
+      response: { code: 'draft_creation_failed' },
+    });
     expect(repo.ideas[0].status).toBe('NEW');
     expect(repo.ideas[0].draftGroup).toBeUndefined();
   });
@@ -253,19 +256,34 @@ describe('IdeaService.approve', () => {
     expect(createPost).not.toHaveBeenCalled();
   });
 
-  it('does not draft twice for the same channel on re-approve', async () => {
+  it('repeat approve of an already drafted idea creates nothing and returns the group', async () => {
     const { repo, service, createPost } = make();
-    seedIdea(repo, { status: 'APPROVED' });
-    repo.posts.push({
-      organizationId: 'orgA',
-      tag: 'idea:oe_example_youtube_0123456789',
-      integrationId: 'ch1',
-      state: 'DRAFT',
+    seedIdea(repo, { status: 'APPROVED', draftGroup: 'gX' });
+    const res: any = await service.approve('orgA', { id: 'u1' }, 'i1', {});
+    expect(createPost).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ group: 'gX', postIds: [], existing: true });
+  });
+
+  it('rolls back drafts already created when a later channel fails; idea stays NEW', async () => {
+    const { repo, service, createPost, posts } = make();
+    seedIdea(repo);
+    repo.integrations.push({
+      id: 'ch2', organizationId: 'orgA', providerIdentifier: 'tiktok', customerId: 'c1', name: 'TT2',
+    });
+    let n = 0;
+    repo.postGroup = async (_o: string, postId: string) => ({ group: `g-${postId}` });
+    createPost.mockImplementation(async () => {
+      n++;
+      if (n === 2) throw new Error('boom');
+      return [{ postId: 'p1', integration: 'ch1' }];
     });
     await expect(service.approve('orgA', { id: 'u1' }, 'i1', {})).rejects.toMatchObject({
-      response: { code: 'no_matching_channels' },
+      response: { code: 'draft_creation_failed' },
     });
-    expect(createPost).not.toHaveBeenCalled();
+    expect(posts.deletePost).toHaveBeenCalledTimes(1);
+    expect(posts.deletePost).toHaveBeenCalledWith('orgA', 'g-p1');
+    expect(repo.ideas[0].status).toBe('NEW');
+    expect(repo.ideas[0].draftGroup).toBeUndefined();
   });
 
   it('refuses to approve a dropped idea', async () => {
