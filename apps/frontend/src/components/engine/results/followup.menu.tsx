@@ -4,9 +4,10 @@ import { FC, useCallback, useState } from 'react';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
-import { Button } from '@gitroom/react/form/button';
 
 const REPEAT_DAYS = 30;
+const btn =
+  'h-[32px] px-[12px] rounded-[8px] border border-newTableBorder text-[13px] disabled:opacity-50';
 
 // Every button creates DRAFTS on the server; nothing here publishes.
 export const FollowupMenu: FC<{ postId: string }> = ({ postId }) => {
@@ -50,20 +51,20 @@ export const FollowupMenu: FC<{ postId: string }> = ({ postId }) => {
       <span className="text-[12px] text-textColor/70">
         {t('results_followup', 'Follow up')}
       </span>
-      <Button secondary loading={busy} onClick={run('plug_reply')}>
+      <button type="button" disabled={busy} onClick={run('plug_reply')} className={btn}>
         {t('results_followup_plug', 'Draft a plug reply')}
-      </Button>
-      <Button secondary loading={busy} onClick={run('cross_post')}>
+      </button>
+      <button type="button" disabled={busy} onClick={run('cross_post')} className={btn}>
         {t('results_followup_cross', 'Draft cross-posts')}
-      </Button>
-      <Button secondary loading={busy} onClick={run('sequel_idea')}>
+      </button>
+      <button type="button" disabled={busy} onClick={run('sequel_idea')} className={btn}>
         {t('results_followup_sequel', 'Add a Part 2 idea')}
-      </Button>
-      <Button secondary loading={busy} onClick={run('repeat', REPEAT_DAYS)}>
+      </button>
+      <button type="button" disabled={busy} onClick={run('repeat', REPEAT_DAYS)} className={btn}>
         {t('results_followup_repeat', 'Draft a repeat in {{days}} days', {
           days: REPEAT_DAYS,
         })}
-      </Button>
+      </button>
     </div>
   );
 };

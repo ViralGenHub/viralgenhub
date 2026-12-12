@@ -291,3 +291,55 @@ describe('org scoping', () => {
     );
   });
 });
+
+describe('OutcomesService own-win basis', () => {
+  const row = (ageHours: number, ratio: number, views: number, ownWin = false) => ({
+    id: `r${ageHours}`,
+    ageHours,
+    status: 'OK',
+    metric: 'views',
+    views,
+    likes: 0,
+    ratio,
+    baselineMedian: 900,
+    baselineN: 24,
+    ownWin,
+  });
+  const post = (outcomes: any[]) => ({
+    id: 'p1',
+    content: 'c',
+    publishDate: T0,
+    releaseURL: null,
+    integration: { id: 'i' },
+    outcomes,
+  });
+  const make = (posts: any[], wins: any[] = []) => {
+    const repo: any = {
+      listResults: jest.fn().mockResolvedValue(posts),
+      listWins: jest.fn().mockResolvedValue(wins),
+    };
+    return new OutcomesService(repo, {} as any, new EngineFeatures());
+  };
+
+  it('the comparison and the badge use the row that met the rule', async () => {
+    const svc = make([post([row(24, 2.78, 2500), row(72, 5, 4500), row(168, 5.56, 5000, true)])]);
+    const [p] = (await svc.getResults('o', {})).posts;
+    expect(p.ownWin).toBe(true);
+    expect(p.comparison).toMatchObject({ ageHours: 72, ratio: 5, value: 4500 });
+  });
+
+  it('no badge when only 7 d or a stored flag says win (rule not met at 24/72 h)', async () => {
+    const svc = make([post([row(24, 2.78, 2500, true), row(168, 5.56, 5000, true)])]);
+    const [p] = (await svc.getResults('o', {})).posts;
+    expect(p.ownWin).toBe(false);
+    expect(p.comparison).toMatchObject({ ageHours: 24, ratio: 2.78 });
+  });
+
+  it('wins list drops rows that do not meet the rule and carries age and value', async () => {
+    const mk = (id: string, r: any) => ({ postId: id, ...r, post: { content: 'c', publishDate: T0, releaseURL: null, integration: { id: 'i' } } });
+    const svc = make([], [mk('a', row(168, 5.56, 5000, true)), mk('b', row(72, 3.1, 4500, true))]);
+    const { wins } = await svc.getWins('o');
+    expect(wins).toHaveLength(1);
+    expect(wins[0]).toMatchObject({ postId: 'b', ageHours: 72, value: 4500, ratio: 3.1 });
+  });
+});

@@ -218,15 +218,27 @@ export const IdeasBoard: FC = () => {
   const onOpen = useCallback(
     (idea: IdeaItem) => {
       modals.openModal({
-        title: t('ideas_title', 'Ideas'),
+        title: idea.topic,
         closeOnClickOutside: true,
         closeOnEscape: true,
         withCloseButton: true,
         classNames: { modal: 'w-[100%] max-w-[640px]' },
-        children: <IdeaDetail idea={idea} />,
+        children: (
+          <IdeaDetail
+            idea={idea}
+            onApprove={(i) => {
+              modals.closeAll();
+              onApprove(i);
+            }}
+            onDrop={(i, reason) => {
+              modals.closeAll();
+              onDrop(i, reason);
+            }}
+          />
+        ),
       });
     },
-    [modals, t]
+    [modals, t, onApprove, onDrop]
   );
 
   const engineUi = (user as any)?.engineUi;

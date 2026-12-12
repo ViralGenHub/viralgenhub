@@ -1,5 +1,7 @@
 'use client';
 
+import { formatNextPost } from '@gitroom/frontend/components/overview/overview.format';
+import { planDisplayName } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import React, { FC, useCallback } from 'react';
 import useSWR from 'swr';
 import clsx from 'clsx';
@@ -68,9 +70,6 @@ export const OverviewComponent: FC = () => {
   if (error) {
     return (
       <div className="flex flex-col gap-[12px] items-start">
-        <div className="text-[20px] font-[600]">
-          {t('overview_title', 'Overview')}
-        </div>
         <div>
           {t(
             'overview_error',
@@ -93,9 +92,6 @@ export const OverviewComponent: FC = () => {
   if (!rows.length) {
     return (
       <div className="flex flex-col gap-[12px]">
-        <div className="text-[20px] font-[600]">
-          {t('overview_title', 'Overview')}
-        </div>
         <div>{t('overview_empty', 'You have no workspaces to show.')}</div>
       </div>
     );
@@ -106,9 +102,6 @@ export const OverviewComponent: FC = () => {
 
   return (
     <div className="flex flex-col gap-[12px]">
-      <div className="text-[20px] font-[600]">
-        {t('overview_title', 'Overview')}
-      </div>
       <div className="text-[13px] text-customColor18">
         {t(
           'overview_subtitle',
@@ -163,7 +156,7 @@ export const OverviewComponent: FC = () => {
                       </span>
                     )}
                   </td>
-                  <td className={cell}>{row.plan}</td>
+                  <td className={cell}>{planDisplayName(row.plan)}</td>
                   <td className={cell}>{row.channels}</td>
                   <td className={cell}>
                     {row.disconnectedChannels > 0 ? (
@@ -174,7 +167,7 @@ export const OverviewComponent: FC = () => {
                   </td>
                   <td className={cell}>
                     {row.nextScheduledAt
-                      ? new Date(row.nextScheduledAt).toLocaleString()
+                      ? formatNextPost(row.nextScheduledAt, t)
                       : t('overview_none_scheduled', 'Nothing scheduled')}
                   </td>
                   <td className={cell}>{row.publishedLast7Days}</td>

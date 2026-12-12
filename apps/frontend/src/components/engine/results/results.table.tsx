@@ -6,18 +6,18 @@ import clsx from 'clsx';
 import { PlatformIcon } from '@gitroom/frontend/components/launches/platform.icon';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
+  compactNumber,
+  emptyCellText,
+  shortDate,
+} from '@gitroom/frontend/components/engine/results/results.format';
+import {
   OutcomeCell,
   ResultPost,
 } from '@gitroom/frontend/components/engine/results/use.results';
 
 const AGES = [1, 24, 72, 168];
 
-const compact = (n: number) =>
-  n >= 1000000
-    ? `${(n / 1000000).toFixed(1)}M`
-    : n >= 1000
-      ? `${(n / 1000).toFixed(1)}K`
-      : String(n);
+const compact = (n: number) => compactNumber(n);
 
 const useDueIn = () => {
   const t = useT();
@@ -71,12 +71,17 @@ const Comparison: FC<{ post: ResultPost }> = ({ post }) => {
   const t = useT();
   const c = post.comparison;
   if (!c) {
-    return <span>-</span>;
+    return (
+      <span className="text-textColor/70">
+        {t('results_not_measured', 'Not measured yet')}
+      </span>
+    );
   }
   if (c.ratio === null) {
     return (
       <span>
-        {t('results_ratio_thin', 'Not enough history (n={{n}})', {
+        {t('results_ratio_thin_at', 'Not enough history at {{age}} h (n={{n}})', {
+          age: c.ageHours,
           n: c.baselineN ?? 0,
         })}
       </span>
@@ -84,21 +89,30 @@ const Comparison: FC<{ post: ResultPost }> = ({ post }) => {
   }
   return (
     <span>
-      {t('results_ratio', '{{x}}x your {{platform}} median (n={{n}})', {
-        x: c.ratio,
-        platform: post.channel.name,
-        n: c.baselineN ?? 0,
-      })}
+      {t(
+        'results_ratio_at',
+        '{{x}}x your {{platform}} median at {{age}} h (n={{n}})',
+        {
+          x: c.ratio,
+          platform: post.channel.name,
+          age: c.ageHours,
+          n: c.baselineN ?? 0,
+        }
+      )}
     </span>
   );
 };
 
 // The reason replaces the cells when no age has numbers and at least one row
 // says why (for example a platform that gives no per-post numbers).
-const noNumbersReason = (post: ResultPost) =>
-  post.outcomes.length > 0 &&
-  post.outcomes.every((o) => o.status === 'NO_NUMBERS')
-    ? post.outcomes[0].reason
+// A post with no usable number at any age shows one line instead of dashes:
+// the stored reason, else "Not measured yet" (passed in as the fallback).
+const noNumbersReason = (post: ResultPost, fallback: string) =>
+  post.outcomes.every((o) => o.status !== 'OK')
+    ? emptyCellText(
+        post.outcomes.find((o) => o.reason)?.reason,
+        fallback
+      )
     : null;
 
 export const ResultsTable: FC<{ posts: ResultPost[] }> = ({ posts }) => {
@@ -123,7 +137,7 @@ export const ResultsTable: FC<{ posts: ResultPost[] }> = ({ posts }) => {
         </thead>
         <tbody>
           {posts.map((post) => {
-            const reason = noNumbersReason(post);
+            const reason = noNumbersReason(post, t('results_not_measured', 'Not measured yet'));
             return (
               <tr key={post.postId} className="border-t border-newTableBorder">
                 <td className="max-w-[260px] truncate py-[10px] pe-[16px]">
@@ -139,7 +153,7 @@ export const ResultsTable: FC<{ posts: ResultPost[] }> = ({ posts }) => {
                   </div>
                 </td>
                 <td className="pe-[16px]">
-                  {dayjs(post.publishDate).format('DD MMM')}
+                  {shortDate(post.publishDate)}
                 </td>
                 {reason ? (
                   <td colSpan={5} className="text-textColor/70">
@@ -169,7 +183,7 @@ export const ResultsTable: FC<{ posts: ResultPost[] }> = ({ posts }) => {
       </table>
       <div className="flex flex-col gap-[12px] md:hidden">
         {posts.map((post) => {
-          const reason = noNumbersReason(post);
+          const reason = noNumbersReason(post, t('results_not_measured', 'Not measured yet'));
           return (
             <div
               key={post.postId}
@@ -195,8 +209,8 @@ export const ResultsTable: FC<{ posts: ResultPost[] }> = ({ posts }) => {
                 </div>
               )}
               <div className={clsx('flex items-center gap-[8px] text-[13px]')}>
-                <Comparison post={post} />
-                {post.ownWin && (
+                {!reason && <Comparison post={post} />}
+                {!reason && post.ownWin && (
                   <span className="rounded-[4px] bg-forth px-[6px] py-[2px] text-[12px] text-white">
                     {t('results_win_badge', 'Own win')}
                   </span>

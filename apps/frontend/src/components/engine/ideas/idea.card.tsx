@@ -6,10 +6,13 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
   expiryView,
   IdeaItem,
+  oddsTargets,
   oddsView,
   outlierX,
   platformName,
   remainingText,
+  scoreText,
+  whyLines,
 } from '@gitroom/frontend/components/engine/ideas/idea.view';
 
 const DROP_REASONS = [
@@ -18,6 +21,40 @@ const DROP_REASONS = [
   ['slow', 'ideas_drop_reason_slow', 'Too slow to make'],
   ['other', 'ideas_drop_reason_other', 'Other'],
 ] as const;
+
+export const IdeaOdds: FC<{ idea: IdeaItem }> = ({ idea }) => {
+  const t = useT();
+  const targets = oddsTargets(idea);
+  if (!targets.length) {
+    return null;
+  }
+  return (
+    <ul className="flex flex-col gap-[2px] text-textItemBlur">
+      {targets.map((tp) => {
+        const o = oddsView(tp);
+        return (
+          <li key={tp.platform}>
+            {o.thin
+              ? t('ideas_odds_thin', '{{to}}: not enough history (n={{n}})', {
+                  to: o.to,
+                  n: o.n,
+                })
+              : t(
+                  'ideas_odds',
+                  '{{from}} hits also did 2x or more on {{to}} {{pct}}% of the time (n={{n}})',
+                  {
+                    from: platformName(idea.sourcePlatform),
+                    to: o.to,
+                    pct: o.pct,
+                    n: o.n,
+                  }
+                )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
 
 export const IdeaCard: FC<{
   idea: IdeaItem;
@@ -85,13 +122,13 @@ export const IdeaCard: FC<{
           <>
             <span className="font-[600]">
               {t('ideas_score', 'Score {{score}}', {
-                score: idea.score.toFixed(2),
+                score: scoreText(idea.score),
               })}
             </span>
-            {!!idea.why?.length && (
+            {!!whyLines(idea).length && (
               <span className="text-textItemBlur">
                 {' · '}
-                {t('ideas_why', 'Why')}: {idea.why.slice(0, 2).join(', ')}
+                {t('ideas_why', 'Why')}: {whyLines(idea).slice(0, 2).join(', ')}
               </span>
             )}
           </>
@@ -120,32 +157,7 @@ export const IdeaCard: FC<{
           })}
       </div>
 
-      {!!idea.targetPlatforms?.length && (
-        <ul className="flex flex-col gap-[2px] text-textItemBlur">
-          {idea.targetPlatforms.map((tp) => {
-            const o = oddsView(tp);
-            return (
-              <li key={tp.platform}>
-                {o.thin
-                  ? t('ideas_odds_thin', '{{to}}: not enough history (n={{n}})', {
-                      to: o.to,
-                      n: o.n,
-                    })
-                  : t(
-                      'ideas_odds',
-                      '{{from}} hits also did 2x or more on {{to}} {{pct}}% of the time (n={{n}})',
-                      {
-                        from: platformName(idea.sourcePlatform),
-                        to: o.to,
-                        pct: o.pct,
-                        n: o.n,
-                      }
-                    )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <IdeaOdds idea={idea} />
 
       <div className="flex flex-wrap gap-[6px] pt-[4px]">
         {canApprove && (
@@ -177,16 +189,27 @@ export const IdeaCard: FC<{
             {t('ideas_mark_made', 'Mark as made')}
           </button>
         )}
-        {idea.status === 'NEW' && (
-          <button
-            type="button"
-            disabled={busy || idea.feedback === 'more'}
-            onClick={() => onMore(idea)}
-            className="h-[32px] px-[12px] rounded-[8px] border border-newTableBorder disabled:opacity-50"
-          >
-            {t('ideas_more', 'More like this')}
-          </button>
-        )}
+        {idea.status === 'NEW' &&
+          (idea.feedback === 'more' ? (
+            <span
+              className="h-[32px] px-[12px] rounded-[8px] border border-newTableBorder inline-flex items-center text-textItemBlur"
+              title={t(
+                'ideas_more_done_hint',
+                'You already asked for more ideas like this one'
+              )}
+            >
+              {t('ideas_more_done', 'More like this: asked')} ✓
+            </span>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onMore(idea)}
+              className="h-[32px] px-[12px] rounded-[8px] border border-newTableBorder disabled:opacity-50"
+            >
+              {t('ideas_more', 'More like this')}
+            </button>
+          ))}
         {(idea.status === 'NEW' || idea.status === 'APPROVED') && (
           <div className="relative">
             <button

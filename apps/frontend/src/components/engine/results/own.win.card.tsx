@@ -4,6 +4,7 @@ import { FC } from 'react';
 import { PlatformIcon } from '@gitroom/frontend/components/launches/platform.icon';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { FollowupMenu } from '@gitroom/frontend/components/engine/results/followup.menu';
+import { compactNumber } from '@gitroom/frontend/components/engine/results/results.format';
 import { ResultWin } from '@gitroom/frontend/components/engine/results/use.results';
 
 export const OwnWinCard: FC<{ win: ResultWin }> = ({ win }) => {
@@ -15,12 +16,21 @@ export const OwnWinCard: FC<{ win: ResultWin }> = ({ win }) => {
         <div className="line-clamp-2 text-[14px]">{win.content}</div>
       </div>
       <div className="text-[13px]">
-        {t('results_ratio', '{{x}}x your {{platform}} median (n={{n}})', {
-          x: win.ratio,
-          platform: win.channel.name,
-          n: win.baselineN,
-        })}{' '}
-        ({win.ageHours} h)
+        {t(
+          'results_win_at',
+          'At {{age}} h: {{value}} {{unit}}, {{x}}x your {{platform}} median (n={{n}})',
+          {
+            age: win.ageHours,
+            value: compactNumber(win.value),
+            unit:
+              win.metric === 'likes'
+                ? t('results_unit_likes', 'likes')
+                : t('results_unit_views', 'views'),
+            x: win.ratio,
+            platform: win.channel.name,
+            n: win.baselineN,
+          }
+        )}
       </div>
       <FollowupMenu postId={win.postId} />
     </div>

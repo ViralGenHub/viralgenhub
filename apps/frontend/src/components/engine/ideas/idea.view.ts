@@ -67,6 +67,40 @@ export const oddsView = (t: IdeaTarget) => {
   };
 };
 
+// Odds lines only name targets other than the source ("YouTube hits also did 2x
+// on YouTube" is meaningless); none left means no odds block at all.
+export const oddsTargets = (
+  idea: Pick<IdeaItem, 'sourcePlatform' | 'targetPlatforms'>
+) =>
+  (idea.targetPlatforms || []).filter(
+    (tp) =>
+      (tp.platform || '').toLowerCase() !==
+      (idea.sourcePlatform || '').toLowerCase()
+  );
+
+export const scoreText = (score: number) => String(Math.round(score));
+
+// The multiplier comes from one field only (sourceOutlier). Free-text reasons
+// that quote their own multiplier are dropped so two numbers can never show.
+const MULTIPLIER = /\b\d+(\.\d+)?\s*[x\u00d7]/i;
+export const whyLines = (
+  idea: Pick<IdeaItem, 'why' | 'sourceOutlier'>
+): string[] =>
+  (idea.why || []).filter(
+    (w) => idea.sourceOutlier === null || idea.sourceOutlier === undefined || !MULTIPLIER.test(w)
+  );
+
+// Readable names for the engine's score factors.
+export const FACTOR_LABELS: Record<string, [string, string]> = {
+  outlier: ['ideas_factor_outlier', 'Outlier strength'],
+  velocity: ['ideas_factor_velocity', 'Speed'],
+  repeat: ['ideas_factor_repeat', 'Repeats on other channels'],
+  fast: ['ideas_factor_fast', 'Quick to make'],
+  on_niche: ['ideas_factor_on_niche', 'Fits your niche'],
+  covered: ['ideas_factor_covered', 'Not covered yet'],
+  urgency: ['ideas_factor_urgency', 'Time left'],
+};
+
 export const outlierX = (v: number | null | undefined) =>
   v === null || v === undefined || !isFinite(v) ? null : Math.round(v * 10) / 10;
 

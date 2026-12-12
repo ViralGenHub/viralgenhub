@@ -2,8 +2,11 @@ import {
   expiryView,
   groupByStatus,
   IdeaItem,
+  oddsTargets,
   oddsView,
   outlierX,
+  scoreText,
+  whyLines,
   remainingText,
 } from './idea.view';
 
@@ -55,5 +58,23 @@ describe('idea card view rules', () => {
     expect(hidden.NEW.map((i) => i.id)).toEqual(['b']);
     expect(hidden.POSTED).toHaveLength(1);
     expect(hidden.DROPPED).toEqual([]);
+  });
+});
+
+describe('idea card consistency rules', () => {
+  const tp = (platform: string) => ({ platform, transferProb: 0.6, n: 20, note: '' });
+  it('odds never name the source platform as a target', () => {
+    const i = idea({ sourcePlatform: 'YouTube', targetPlatforms: [tp('youtube'), tp('tiktok')] });
+    expect(oddsTargets(i).map((t) => t.platform)).toEqual(['tiktok']);
+    expect(oddsTargets(idea({ sourcePlatform: 'youtube', targetPlatforms: [tp('youtube')] }))).toEqual([]);
+  });
+  it('score is a whole number', () => {
+    expect(scoreText(95)).toBe('95');
+    expect(scoreText(94.6)).toBe('95');
+  });
+  it('a reason that quotes its own multiplier is dropped when the field has one', () => {
+    const why = ['Beat its channel median 3x', 'Fits your niche'];
+    expect(whyLines({ why, sourceOutlier: 2 })).toEqual(['Fits your niche']);
+    expect(whyLines({ why, sourceOutlier: null })).toEqual(why);
   });
 });

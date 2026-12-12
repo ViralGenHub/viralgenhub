@@ -1038,5 +1038,21 @@
   "results_followup_done": "Created as drafts. Nothing is published.",
   "results_followup_exists": "Already created",
   "results_filter_all": "All",
-  "results_period_days": "Last {{days}} days"
+  "results_period_days": "Last {{days}} days",
+  "overview_today": "Today",
+  "overview_tomorrow": "Tomorrow",
+  "ideas_more_done": "More like this: asked",
+  "ideas_more_done_hint": "You already asked for more ideas like this one",
+  "ideas_engine_name": "Outlier Engine",
+  "ideas_factor_outlier": "Outlier strength",
+  "ideas_factor_velocity": "Speed",
+  "ideas_factor_repeat": "Repeats on other channels",
+  "ideas_factor_fast": "Quick to make",
+  "ideas_factor_on_niche": "Fits your niche",
+  "ideas_factor_covered": "Not covered yet",
+  "ideas_factor_urgency": "Time left",
+  "results_win_at": "At {{age}} h: {{value}} {{unit}}, {{x}}x your {{platform}} median (n={{n}})",
+  "results_ratio_at": "{{x}}x your {{platform}} median at {{age}} h (n={{n}})",
+  "results_ratio_thin_at": "Not enough history at {{age}} h (n={{n}})",
+  "results_not_measured": "Not measured yet"
 }

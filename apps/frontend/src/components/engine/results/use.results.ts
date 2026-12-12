@@ -35,6 +35,7 @@ export interface ResultPost {
     ageHours: number;
     metric: 'views' | 'likes' | null;
     ratio: number | null;
+    value: number | null;
     baselineMedian: number | null;
     baselineN: number | null;
   } | null;
@@ -47,6 +48,7 @@ export interface ResultWin {
   channel: ResultChannel;
   ageHours: number;
   metric: 'views' | 'likes' | null;
+  value: number | null;
   ratio: number | null;
   baselineN: number | null;
 }

@@ -28,8 +28,7 @@ export const ResultsPage: FC = () => {
 
   return (
     <div className="flex flex-1 flex-col gap-[16px] rounded-[12px] bg-newBgColorInner p-[20px]">
-      <div className="flex flex-wrap items-end gap-[16px]">
-        <h1 className="me-auto text-[24px]">{t('results_title', 'Results')}</h1>
+      <div className="grid grid-cols-2 items-end gap-[12px] md:flex md:justify-end md:gap-[16px]">
         <Select
           label={t('results_col_channel', 'Channel')}
           name="channel"

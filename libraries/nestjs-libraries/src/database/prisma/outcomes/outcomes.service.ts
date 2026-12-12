@@ -227,10 +227,18 @@ export class OutcomesService {
 
   private present(post: any) {
     const rows: any[] = post.outcomes || [];
-    // vs median: 24 h, else 72 h, else 7 d
-    const shown = [24, 72, 168]
-      .map((age) => rows.find((r) => r.ageHours === age && r.status === 'OK'))
-      .find((r) => r);
+    // One basis for the comparison and the badge: the row that met the own-win
+    // rule (3x or more at 24 h or 72 h, best ratio first), else 24 h, else
+    // 72 h, else 7 d. The badge shows only when that same row meets the rule.
+    const ok = rows.filter((r) => r.status === 'OK');
+    const winRow = ok
+      .filter((r) => isOwnWin(r.ageHours, r.ratio))
+      .sort((a, b) => b.ratio - a.ratio)[0];
+    const shown =
+      winRow ||
+      [24, 72, 168]
+        .map((age) => ok.find((r) => r.ageHours === age))
+        .find((r) => r);
     return {
       postId: post.id,
       content: String(post.content || '').slice(0, 140),
@@ -243,11 +251,12 @@ export class OutcomesService {
             ageHours: shown.ageHours,
             metric: shown.metric,
             ratio: shown.ratio,
+            value: shown.metric === 'likes' ? shown.likes : shown.views,
             baselineMedian: shown.baselineMedian,
             baselineN: shown.baselineN,
           }
         : null,
-      ownWin: rows.some((r) => r.ownWin),
+      ownWin: !!winRow,
     };
   }
 
@@ -284,7 +293,8 @@ export class OutcomesService {
     const seen = new Set<string>();
     const wins = [];
     for (const { post, ...row } of rows) {
-      if (seen.has(row.postId)) {
+      // the stored flag is not trusted on its own: the rule is checked again
+      if (!isOwnWin(row.ageHours, row.ratio) || seen.has(row.postId)) {
         continue;
       }
       seen.add(row.postId);
@@ -296,6 +306,7 @@ export class OutcomesService {
         channel: post.integration,
         ageHours: row.ageHours,
         metric: row.metric,
+        value: row.metric === 'likes' ? row.likes : row.views,
         ratio: row.ratio,
         baselineN: row.baselineN,
       });
