@@ -30,6 +30,7 @@ jest.mock('@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing', () 
 }));
 
 import { UsersController } from './users.controller';
+import { EngineFeatures } from '@gitroom/nestjs-libraries/services/engine.features';
 
 // #148: GET /user/self must never carry the password hash
 describe('UsersController.getSelf', () => {
@@ -40,7 +41,8 @@ describe('UsersController.getSelf', () => {
       {} as any,
       {} as any,
       {} as any,
-      {} as any
+      {} as any,
+      new EngineFeatures()
     );
     const res: any = await controller.getSelf(
       { id: 'u1', email: 'u@x.test', password: 'bcrypt-hash', isSuperAdmin: false } as any,
@@ -51,5 +53,6 @@ describe('UsersController.getSelf', () => {
     expect(JSON.stringify(res)).not.toContain('bcrypt-hash');
     expect(res.id).toBe('u1');
     expect(res.orgId).toBe('org1');
+    expect(res.engineUi).toEqual({ results: false });
   });
 });

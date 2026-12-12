@@ -99,6 +99,29 @@ export const useMenuItem = () => {
       path: '/analytics',
     },
     {
+      name: t('results', 'Results'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="20"
+          height="20"
+          viewBox="0 0 20 20"
+          fill="none"
+        >
+          <path
+            d="M3 17V10M10 17V3M17 17V7"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+      path: '/results',
+      // staff preview: only workspaces in ENGINE_UI_ORGS (see /user/self)
+      hide: !user?.engineUi?.results,
+    },
+    {
       name: t('media', 'Media'),
       icon: (
         <svg

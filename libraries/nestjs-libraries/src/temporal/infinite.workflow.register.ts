@@ -32,6 +32,20 @@ export class InfiniteWorkflowRegister implements OnModuleInit {
           });
       } catch (err) {}
     }
+
+    // Results: the outcome sweeper (1 h / 24 h / 72 h / 7 d numbers per
+    // published post). Off unless OUTCOMES_SWEEP=on; it only reads the
+    // organizations in ENGINE_UI_ORGS. Fixed id: one run only.
+    if (process.env.OUTCOMES_SWEEP === 'on') {
+      try {
+        await this._temporalService.client
+          ?.getRawClient()
+          ?.workflow?.start('outcomesSweepWorkflowV100', {
+            workflowId: 'outcomes-sweep',
+            taskQueue: 'main',
+          });
+      } catch (err) {}
+    }
   }
 }
 

@@ -40,6 +40,7 @@ model Organization {
   notifications       Notifications[]
   plugs               Plugs[]
   post                Post[]               @relation("organization")
+  outcomes            PostOutcome[]
   submittedPost       Post[]               @relation("submittedForOrg")
   sets                Sets[]
   signatures          Signatures[]
@@ -508,6 +509,7 @@ model Post {
   submittedForOrder          Orders?                   @relation(fields: [submittedForOrderId], references: [id])
   submittedForOrganization   Organization?             @relation("submittedForOrg", fields: [submittedForOrganizationId], references: [id])
   tags                       TagsPosts[]
+  outcomes                   PostOutcome[]
 
   @@index([group])
   @@index([batchId])
@@ -525,6 +527,46 @@ model Post {
   @@index([updatedAt])
   @@index([releaseURL])
   @@index([integrationId])
+}
+
+enum OutcomeStatus {
+  OK
+  NO_NUMBERS
+  ERROR
+  MISSED
+}
+
+// A published post's numbers at 1 h, 24 h, 72 h and 7 d (ageHours 1, 24, 72,
+// 168). One row per (post, age); a missing number always carries a reason.
+model PostOutcome {
+  id                 String        @id @default(uuid())
+  organizationId     String
+  postId             String
+  integrationId      String
+  providerIdentifier String
+  ageHours           Int
+  takenAt            DateTime      @default(now())
+  status             OutcomeStatus
+  reason             String?
+  views              Int?
+  likes              Int?
+  comments           Int?
+  shares             Int?
+  saves              Int?
+  reach              Int?
+  metrics            Json?
+  metric             String?
+  baselineMedian     Float?
+  baselineN          Int?
+  ratio              Float?
+  ownWin             Boolean       @default(false)
+  organization       Organization  @relation(fields: [organizationId], references: [id])
+  post               Post          @relation(fields: [postId], references: [id])
+
+  @@unique([postId, ageHours])
+  @@index([organizationId, takenAt])
+  @@index([integrationId, ageHours])
+  @@index([organizationId, ownWin, takenAt])
 }
 
 model Notifications {

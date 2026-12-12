@@ -106,6 +106,11 @@ export class AccountPurgeRepository {
             OR: [{ postId: { in: postIds } }, { tag: { orgId } }],
           },
         });
+        await tx.postOutcome.deleteMany({
+          where: {
+            OR: [{ organizationId: orgId }, { postId: { in: postIds } }],
+          },
+        });
         const errors = await tx.errors.deleteMany({
           where: {
             OR: [{ organizationId: orgId }, { postId: { in: postIds } }],

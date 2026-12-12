@@ -58,6 +58,10 @@ import { AccountPurgeRepository } from '@gitroom/nestjs-libraries/database/prism
 import { AccountPurgeService } from '@gitroom/nestjs-libraries/database/prisma/account-purge/account-purge.service';
 import { EarlyAccessRepository } from '@gitroom/nestjs-libraries/database/prisma/early-access/early.access.repository';
 import { EarlyAccessService } from '@gitroom/nestjs-libraries/database/prisma/early-access/early.access.service';
+import { OutcomesRepository } from '@gitroom/nestjs-libraries/database/prisma/outcomes/outcomes.repository';
+import { OutcomesService } from '@gitroom/nestjs-libraries/database/prisma/outcomes/outcomes.service';
+import { FollowupsService } from '@gitroom/nestjs-libraries/database/prisma/outcomes/followups.service';
+import { EngineFeatures } from '@gitroom/nestjs-libraries/services/engine.features';
 
 @Global()
 @Module({
@@ -125,6 +129,10 @@ import { EarlyAccessService } from '@gitroom/nestjs-libraries/database/prisma/ea
     AdminInsightsService,
     EarlyAccessRepository,
     EarlyAccessService,
+    EngineFeatures,
+    OutcomesRepository,
+    OutcomesService,
+    FollowupsService,
   ],
   get exports() {
     return this.providers;
