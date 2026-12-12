@@ -5,15 +5,18 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpException,
   Param,
   Post,
   Put,
   Query,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { Response } from 'express';
 import { streamUploadOptions } from '@gitroom/nestjs-libraries/upload/multer.stream.engine';
 import { omit } from 'lodash';
 import { ApiTags } from '@nestjs/swagger';
@@ -23,6 +26,7 @@ import { GetOAuthUserIdFromRequest } from '@gitroom/nestjs-libraries/user/oauth.
 import { Organization } from '@prisma/client';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
+import { IdempotencyService } from '@gitroom/nestjs-libraries/services/idempotency.service';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
@@ -77,7 +81,8 @@ export class PublicIntegrationsController {
     private _organizationService: OrganizationService,
     private _clippingService: ClippingService,
     private _subscriptionService: SubscriptionService,
-    private _earlyAccessService: EarlyAccessService
+    private _earlyAccessService: EarlyAccessService,
+    private _idempotencyService: IdempotencyService
   ) {}
 
   @Post('/upload')
@@ -137,9 +142,23 @@ export class PublicIntegrationsController {
   @CheckPolicies([AuthorizationActions.Create, Sections.POSTS_PER_MONTH])
   async createPost(
     @GetOrgFromRequest() org: Organization,
-    @Body() rawBody: any
+    @Body() rawBody: any,
+    @Headers('idempotency-key') idempotencyKey?: string,
+    @Res({ passthrough: true }) res?: Response
   ) {
     Sentry.metrics.count('public_api-request', 1);
+    const { result, replayed } = await this._idempotencyService.run(
+      org.id,
+      idempotencyKey,
+      () => this.createPostOnce(org, rawBody)
+    );
+    if (replayed) {
+      res?.setHeader('Idempotent-Replayed', 'true');
+    }
+    return result;
+  }
+
+  private async createPostOnce(org: Organization, rawBody: any) {
     const body = await this._postsService.mapTypeToPost(
       {
         ...rawBody,
