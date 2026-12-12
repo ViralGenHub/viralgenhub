@@ -408,6 +408,15 @@ export class UsersController {
   // Portfolio overview: one row per workspace the user is an active member of.
   // Hidden (403) unless the user has 2+ workspaces and is a platform admin or
   // in a PREVIEW_ORGS workspace.
+  // Cheap flag for the menu; same rule as the gate below, no list exposed.
+  @Get('/overview/enabled')
+  async getOverviewEnabled(
+    @GetUserFromRequest() user: User,
+    @GetOrgFromRequest() organization: Organization
+  ) {
+    return { enabled: await this._overviewService.canView(user, organization?.id) };
+  }
+
   @Get('/overview')
   async getOverview(
     @GetUserFromRequest() user: User,

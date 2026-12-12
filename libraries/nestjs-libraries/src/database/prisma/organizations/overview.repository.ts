@@ -35,7 +35,11 @@ export class OverviewRepository {
     const since7d = new Date(now.getTime() - 7 * day);
     const since24h = new Date(now.getTime() - day);
     // Only the first post of a thread counts as "a post".
-    const livePost = {
+    const livePost: {
+      organizationId: { in: string[] };
+      deletedAt: null;
+      parentPostId: null;
+    } = {
       organizationId: { in: orgIds },
       deletedAt: null,
       parentPostId: null,

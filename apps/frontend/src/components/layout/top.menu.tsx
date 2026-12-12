@@ -6,7 +6,7 @@ import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { MenuItem } from '@gitroom/frontend/components/new-layout/menu-item';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
-import { useWorkspaceCount } from '@gitroom/frontend/components/overview/use.workspace.count';
+import { useOverviewEnabled } from '@gitroom/frontend/components/overview/use.overview.enabled';
 import { AgentMediaModal } from '@gitroom/frontend/components/layout/agent.media.modal';
 
 interface MenuItemInterface {
@@ -25,7 +25,7 @@ export const useMenuItem = () => {
   const t = useT();
   const { openModal } = useModals();
   const user = useUser();
-  const workspaceCount = useWorkspaceCount();
+  const overviewEnabled = useOverviewEnabled();
 
   const handleAgentMediaClick = useCallback(() => {
     openModal({
@@ -307,10 +307,9 @@ export const useMenuItem = () => {
         </svg>
       ),
       path: '/overview',
-      // Portfolio overview: 2+ workspaces and a platform admin. The backend
-      // also lets a PREVIEW_ORGS workspace in, but the browser cannot see that
-      // env list, so those users reach it by URL only.
-      hide: !user?.isSuperAdmin || workspaceCount < 2,
+      // Portfolio overview: the server decides (2+ workspaces and a platform
+      // admin or PREVIEW_ORGS workspace) via GET /user/overview/enabled.
+      hide: !overviewEnabled,
     },
     {
       name: t('admin', 'Admin'),
