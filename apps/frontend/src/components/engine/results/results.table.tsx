@@ -1,17 +1,20 @@
 'use client';
 
 import { FC } from 'react';
-import dayjs from 'dayjs';
 import clsx from 'clsx';
 import { PlatformIcon } from '@gitroom/frontend/components/launches/platform.icon';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { platformName } from '@gitroom/frontend/components/engine/ideas/idea.view';
 import {
+  allMissed,
+  CellState,
+  cellState,
+  channelLabel,
   compactNumber,
-  emptyCellText,
+  plainText,
   shortDate,
 } from '@gitroom/frontend/components/engine/results/results.format';
 import {
-  OutcomeCell,
   ResultPost,
 } from '@gitroom/frontend/components/engine/results/use.results';
 
@@ -19,50 +22,48 @@ const AGES = [1, 24, 72, 168];
 
 const compact = (n: number) => compactNumber(n);
 
-const useDueIn = () => {
+const Cell: FC<{ post: ResultPost; state: CellState }> = ({ post, state }) => {
   const t = useT();
-  return (publishDate: string, ageHours: number) => {
-    const hours = Math.max(
-      1,
-      Math.ceil(dayjs(publishDate).add(ageHours, 'hour').diff(dayjs(), 'hour', true))
-    );
-    return t('results_not_due', 'Due in {{time}}', {
-      time: hours >= 48 ? `${Math.ceil(hours / 24)} d` : `${hours} h`,
-    });
-  };
-};
-
-const Cell: FC<{ post: ResultPost; age: number }> = ({ post, age }) => {
-  const t = useT();
-  const dueIn = useDueIn();
-  const cell: OutcomeCell | undefined = post.outcomes.find(
-    (o) => o.ageHours === age
-  );
-  if (!cell) {
-    const due = dayjs(post.publishDate).add(age, 'hour').isAfter(dayjs());
+  const platform = platformName(post.channel.providerIdentifier);
+  if (state.kind === 'value') {
+    const unit =
+      state.metric === 'likes'
+        ? t('results_unit_likes', 'likes')
+        : t('results_unit_views', 'views');
     return (
-      <span title={due ? dueIn(post.publishDate, age) : undefined}>-</span>
-    );
-  }
-  if (cell.status === 'MISSED') {
-    return (
-      <span title={t('results_missed', 'Not collected: the window passed')}>
-        -
+      <span title={unit}>
+        {state.value === null ? '-' : compact(state.value)}
+        {state.metric === 'likes' ? ' l' : ''}
       </span>
     );
   }
-  if (cell.status !== 'OK') {
-    return <span title={cell.reason || undefined}>-</span>;
+  if (state.kind === 'missed') {
+    return (
+      <span
+        title={t(
+          'results_missed_title',
+          'Missed: published before tracking started or the window passed'
+        )}
+      >
+        –
+      </span>
+    );
   }
-  const value = cell.metric === 'likes' ? cell.likes : cell.views;
-  const unit =
-    cell.metric === 'likes'
-      ? t('results_unit_likes', 'likes')
-      : t('results_unit_views', 'views');
+  if (state.kind === 'nodata') {
+    return (
+      <span
+        className="text-textColor/70"
+        title={t('results_no_data_title', '{{platform}} gave no numbers', {
+          platform,
+        })}
+      >
+        {t('results_no_data', 'no data')}
+      </span>
+    );
+  }
   return (
-    <span title={unit}>
-      {value === null ? '-' : compact(value)}
-      {cell.metric === 'likes' ? ' l' : ''}
+    <span className="text-textColor/70">
+      {t('results_due_on', 'due {{date}}', { date: state.at })}
     </span>
   );
 };
@@ -79,11 +80,14 @@ const Comparison: FC<{ post: ResultPost }> = ({ post }) => {
   }
   if (c.ratio === null) {
     return (
-      <span>
-        {t('results_ratio_thin_at', 'Not enough history at {{age}} h (n={{n}})', {
-          age: c.ageHours,
-          n: c.baselineN ?? 0,
-        })}
+      <span
+        title={t(
+          'results_ratio_thin_at',
+          'Not enough history at {{age}} h (n={{n}})',
+          { age: c.ageHours, n: c.baselineN ?? 0 }
+        )}
+      >
+        {t('results_too_few', 'Too few posts on this channel to compare yet')}
       </span>
     );
   }
@@ -94,7 +98,7 @@ const Comparison: FC<{ post: ResultPost }> = ({ post }) => {
         '{{x}}x your {{platform}} median at {{age}} h (n={{n}})',
         {
           x: c.ratio,
-          platform: post.channel.name,
+          platform: platformName(post.channel.providerIdentifier),
           age: c.ageHours,
           n: c.baselineN ?? 0,
         }
@@ -103,17 +107,8 @@ const Comparison: FC<{ post: ResultPost }> = ({ post }) => {
   );
 };
 
-// The reason replaces the cells when no age has numbers and at least one row
-// says why (for example a platform that gives no per-post numbers).
-// A post with no usable number at any age shows one line instead of dashes:
-// the stored reason, else "Not measured yet" (passed in as the fallback).
-const noNumbersReason = (post: ResultPost, fallback: string) =>
-  post.outcomes.every((o) => o.status !== 'OK')
-    ? emptyCellText(
-        post.outcomes.find((o) => o.reason)?.reason,
-        fallback
-      )
-    : null;
+const statesFor = (post: ResultPost) =>
+  AGES.map((age) => cellState(post.publishDate, post.outcomes, age));
 
 export const ResultsTable: FC<{ posts: ResultPost[] }> = ({ posts }) => {
   const t = useT();
@@ -137,11 +132,14 @@ export const ResultsTable: FC<{ posts: ResultPost[] }> = ({ posts }) => {
         </thead>
         <tbody>
           {posts.map((post) => {
-            const reason = noNumbersReason(post, t('results_not_measured', 'Not measured yet'));
+            const states = statesFor(post);
+            const reason = allMissed(states)
+              ? t('results_before_tracking', 'Published before tracking began')
+              : null;
             return (
               <tr key={post.postId} className="border-t border-newTableBorder">
                 <td className="max-w-[260px] truncate py-[10px] pe-[16px]">
-                  {post.content}
+                  {plainText(post.content)}
                 </td>
                 <td className="pe-[16px]">
                   <div className="flex items-center gap-[6px]">
@@ -149,7 +147,10 @@ export const ResultsTable: FC<{ posts: ResultPost[] }> = ({ posts }) => {
                       identifier={post.channel.providerIdentifier}
                       size={20}
                     />
-                    {post.channel.name}
+                    {channelLabel(
+                      post.channel.name,
+                      platformName(post.channel.providerIdentifier)
+                    )}
                   </div>
                 </td>
                 <td className="pe-[16px]">
@@ -161,9 +162,9 @@ export const ResultsTable: FC<{ posts: ResultPost[] }> = ({ posts }) => {
                   </td>
                 ) : (
                   <>
-                    {AGES.map((age) => (
+                    {AGES.map((age, i) => (
                       <td key={age} className="pe-[16px]">
-                        <Cell post={post} age={age} />
+                        <Cell post={post} state={states[i]} />
                       </td>
                     ))}
                     <td>
@@ -183,7 +184,10 @@ export const ResultsTable: FC<{ posts: ResultPost[] }> = ({ posts }) => {
       </table>
       <div className="flex flex-col gap-[12px] md:hidden">
         {posts.map((post) => {
-          const reason = noNumbersReason(post, t('results_not_measured', 'Not measured yet'));
+          const states = statesFor(post);
+          const reason = allMissed(states)
+            ? t('results_before_tracking', 'Published before tracking began')
+            : null;
           return (
             <div
               key={post.postId}
@@ -194,16 +198,16 @@ export const ResultsTable: FC<{ posts: ResultPost[] }> = ({ posts }) => {
                   identifier={post.channel.providerIdentifier}
                   size={20}
                 />
-                <div className="line-clamp-2 text-[14px]">{post.content}</div>
+                <div className="line-clamp-2 text-[14px]">{plainText(post.content)}</div>
               </div>
               {reason ? (
                 <div className="text-[13px] text-textColor/70">{reason}</div>
               ) : (
                 <div className="grid grid-cols-4 gap-[4px] text-[13px]">
-                  {AGES.map((age) => (
+                  {AGES.map((age, i) => (
                     <div key={age} className="flex flex-col">
                       <span className="text-textColor/60">{age === 168 ? '7 d' : `${age} h`}</span>
-                      <Cell post={post} age={age} />
+                      <Cell post={post} state={states[i]} />
                     </div>
                   ))}
                 </div>

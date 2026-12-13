@@ -51,6 +51,21 @@ const PLATFORM_NAMES: Record<string, string> = {
   threads: 'Threads',
   x: 'X',
   bluesky: 'Bluesky',
+  linkedin: 'LinkedIn',
+  'linkedin-page': 'LinkedIn Page',
+  pinterest: 'Pinterest',
+  mastodon: 'Mastodon',
+  'instagram-standalone': 'Instagram',
+  'tiktok-business': 'TikTok Business',
+  telegram: 'Telegram',
+  discord: 'Discord',
+  slack: 'Slack',
+  reddit: 'Reddit',
+  tumblr: 'Tumblr',
+  lemmy: 'Lemmy',
+  gmb: 'Google Business',
+  wordpress: 'WordPress',
+  devto: 'Dev.to',
 };
 
 export const platformName = (p: string) =>

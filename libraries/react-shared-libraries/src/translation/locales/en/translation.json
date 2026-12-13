@@ -969,8 +969,8 @@
   "ideas_sort_score": "Score",
   "ideas_sort_expiry": "Expires soon",
   "ideas_hide_expired": "Hide expired",
-  "ideas_empty": "No ideas yet. The engine adds ideas when it finds a post in your niche that beat its own channel.",
-  "ideas_empty_link": "Connect it in Settings > Agents.",
+  "ideas_empty": "No ideas yet. Ideas appear here when the engine finds a post in your niche that beat its own channel.",
+  "ideas_empty_link": "Set up the engine in Settings > API & MCP",
   "ideas_empty_column": "Nothing here.",
   "ideas_outlier": "{{x}}x the channel median",
   "ideas_score": "Score {{score}}",
@@ -1054,5 +1054,11 @@
   "results_win_at": "At {{age}} h: {{value}} {{unit}}, {{x}}x your {{platform}} median (n={{n}})",
   "results_ratio_at": "{{x}}x your {{platform}} median at {{age}} h (n={{n}})",
   "results_ratio_thin_at": "Not enough history at {{age}} h (n={{n}})",
+  "results_too_few": "Too few posts on this channel to compare yet",
+  "results_missed_title": "Missed: published before tracking started or the window passed",
+  "results_no_data": "no data",
+  "results_no_data_title": "{{platform}} gave no numbers",
+  "results_due_on": "due {{date}}",
+  "results_before_tracking": "Published before tracking began",
   "results_not_measured": "Not measured yet"
 }

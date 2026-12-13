@@ -77,6 +77,11 @@ const shortMessage = (e: unknown) =>
 const isQuotaError = (message: string) =>
   /quota|rate.?limit|too many|429/i.test(message);
 
+export const isAllZero = (n: Record<string, number | null>) => {
+  const values = Object.values(n).filter((v) => v !== null && v !== undefined);
+  return values.length > 0 && values.every((v) => v === 0);
+};
+
 const metricValue = (
   row: { views: number | null; likes: number | null },
   metric: string | null
@@ -199,6 +204,14 @@ export class OutcomesService {
     );
     if (!metric) {
       return noNumbers(noNumbersReason(base.providerIdentifier, true));
+    }
+    // A post that is live cannot have zero views and zero of everything else:
+    // providers answer like that when the figures are not ready (a Threads post
+    // was stored as OK with 0/0/0/0). Never keep an all-zero set as a number.
+    if (isAllZero(numbers)) {
+      return noNumbers(
+        'The platform reported zero for every number, so it is not counted'
+      );
     }
 
     const others = await this._outcomesRepository.baselineValues({

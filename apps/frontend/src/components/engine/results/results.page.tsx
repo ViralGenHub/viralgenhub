@@ -10,6 +10,8 @@ import {
   useResultWins,
 } from '@gitroom/frontend/components/engine/results/use.results';
 import { ResultsTable } from '@gitroom/frontend/components/engine/results/results.table';
+import { channelLabel } from '@gitroom/frontend/components/engine/results/results.format';
+import { platformName } from '@gitroom/frontend/components/engine/ideas/idea.view';
 import { OwnWinCard } from '@gitroom/frontend/components/engine/results/own.win.card';
 
 const PERIODS = [7, 30, 90];
@@ -40,7 +42,7 @@ export const ResultsPage: FC = () => {
           <option value="">{t('results_filter_all', 'All')}</option>
           {(integrations || []).map((i: any) => (
             <option key={i.id} value={i.id}>
-              {i.name}
+              {channelLabel(i.name, platformName(i.identifier))}
             </option>
           ))}
         </Select>

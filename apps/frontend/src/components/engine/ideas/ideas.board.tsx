@@ -287,11 +287,11 @@ export const IdeasBoard: FC = () => {
         <div>
           {t(
             'ideas_empty',
-            'No ideas yet. The engine adds ideas when it finds a post in your niche that beat its own channel.'
+            'No ideas yet. Ideas appear here when the engine finds a post in your niche that beat its own channel.'
           )}
         </div>
         <Link href="/settings?tab=agents" className="underline">
-          {t('ideas_empty_link', 'Connect it in Settings > Agents.')}
+          {t('ideas_empty_link', 'Set up the engine in Settings > API & MCP')}
         </Link>
       </div>
     );

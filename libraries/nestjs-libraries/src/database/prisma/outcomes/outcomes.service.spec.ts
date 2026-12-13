@@ -170,6 +170,79 @@ describe('OutcomesService.snapshot', () => {
     expect(saved[0].reason).toMatch(/per-post numbers/);
   });
 
+  const threadsRepo = {
+    getPostForSnapshot: jest.fn().mockResolvedValue({
+      id: 'p1',
+      organizationId: 'o1',
+      integrationId: 'i1',
+      publishDate: T0,
+      integration: { providerIdentifier: 'threads' },
+    }),
+  };
+  const labels = (rows: Record<string, string>) =>
+    Object.entries(rows).map(([label, total]) => ({
+      label,
+      percentageChange: 0,
+      data: [{ total, date: 'd' }],
+    }));
+
+  it('all-zero provider numbers (Threads 0/0/0/0) are NO_NUMBERS, never OK zeros', async () => {
+    const { service, saved } = makeService({
+      repo: threadsRepo,
+      posts: {
+        fetchPostMetrics: jest.fn().mockResolvedValue({
+          supported: true,
+          missing: false,
+          data: labels({ Views: '0', Likes: '0', Replies: '0', Reposts: '0', Quotes: '0' }),
+        }),
+      },
+    });
+    expect(await service.snapshot('p1', 72, at(73))).toBe('no_numbers');
+    expect(saved[0]).toMatchObject({ status: 'NO_NUMBERS' });
+    expect(saved[0].reason).toMatch(/zero/);
+    expect(saved[0].views).toBeUndefined();
+  });
+
+  it('empty provider answer (error swallowed by the provider) is NO_NUMBERS', async () => {
+    const { service, saved } = makeService({
+      repo: threadsRepo,
+      posts: {
+        fetchPostMetrics: jest
+          .fn()
+          .mockResolvedValue({ supported: true, missing: false, data: [] }),
+      },
+    });
+    await service.snapshot('p1', 72, at(73));
+    expect(saved[0].status).toBe('NO_NUMBERS');
+  });
+
+  it('a list without views or likes is NO_NUMBERS; real small numbers stay OK', async () => {
+    const a = makeService({
+      repo: threadsRepo,
+      posts: {
+        fetchPostMetrics: jest.fn().mockResolvedValue({
+          supported: true,
+          missing: false,
+          data: labels({ Replies: '2' }),
+        }),
+      },
+    });
+    await a.service.snapshot('p1', 72, at(73));
+    expect(a.saved[0].status).toBe('NO_NUMBERS');
+    const b = makeService({
+      repo: threadsRepo,
+      posts: {
+        fetchPostMetrics: jest.fn().mockResolvedValue({
+          supported: true,
+          missing: false,
+          data: labels({ Views: '1', Likes: '0' }),
+        }),
+      },
+    });
+    await b.service.snapshot('p1', 72, at(73));
+    expect(b.saved[0]).toMatchObject({ status: 'OK', views: 1 });
+  });
+
   it('writes MISSED after the grace window and never calls the provider', async () => {
     const { service, saved, posts } = makeService();
     expect(await service.snapshot('p1', 24, at(24 + 13))).toBe('missed');

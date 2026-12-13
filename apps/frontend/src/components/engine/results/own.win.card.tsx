@@ -1,6 +1,8 @@
 'use client';
 
 import { FC } from 'react';
+import { plainText } from '@gitroom/frontend/components/engine/results/results.format';
+import { platformName } from '@gitroom/frontend/components/engine/ideas/idea.view';
 import { PlatformIcon } from '@gitroom/frontend/components/launches/platform.icon';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { FollowupMenu } from '@gitroom/frontend/components/engine/results/followup.menu';
@@ -13,7 +15,7 @@ export const OwnWinCard: FC<{ win: ResultWin }> = ({ win }) => {
     <div className="flex flex-col gap-[8px] rounded-[8px] border border-newTableBorder bg-newBgColorInner p-[16px]">
       <div className="flex items-center gap-[8px]">
         <PlatformIcon identifier={win.channel.providerIdentifier} size={20} />
-        <div className="line-clamp-2 text-[14px]">{win.content}</div>
+        <div className="line-clamp-2 text-[14px]">{plainText(win.content)}</div>
       </div>
       <div className="text-[13px]">
         {t(
@@ -27,7 +29,7 @@ export const OwnWinCard: FC<{ win: ResultWin }> = ({ win }) => {
                 ? t('results_unit_likes', 'likes')
                 : t('results_unit_views', 'views'),
             x: win.ratio,
-            platform: win.channel.name,
+            platform: platformName(win.channel.providerIdentifier),
             n: win.baselineN,
           }
         )}

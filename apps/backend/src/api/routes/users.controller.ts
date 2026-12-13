@@ -431,7 +431,9 @@ export class UsersController {
     @GetOrgFromRequest() organization: Organization
   ) {
     if (!(await this._overviewService.canView(user, organization?.id))) {
-      throw new HttpForbiddenException();
+      // Not HttpForbiddenException: its filter clears the session cookie and
+      // answers 401, which logs the user out.
+      throw new HttpException({ code: 'engine_feature_off' }, 403);
     }
     return this._overviewService.getOverview(user.id);
   }

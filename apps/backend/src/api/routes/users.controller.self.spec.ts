@@ -76,3 +76,24 @@ describe('UsersController.getSelf', () => {
     delete process.env.ENGINE_UI_ORGS;
   });
 });
+
+describe('UsersController.getOverview', () => {
+  const make = (canView: boolean) =>
+    new UsersController(
+      {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
+      { canView: async () => canView, getOverview: async () => ({ workspaces: [] as any[] }) } as any
+    );
+
+  it('answers 403 engine_feature_off (never 401) when the overview is off', async () => {
+    const err: any = await make(false)
+      .getOverview({ id: 'u1' } as any, { id: 'org1' } as any)
+      .catch((e) => e);
+    expect(err.getStatus()).toBe(403);
+    expect(err.getResponse()).toEqual({ code: 'engine_feature_off' });
+  });
+
+  it('returns the overview when enabled', async () => {
+    const res = await make(true).getOverview({ id: 'u1' } as any, { id: 'org1' } as any);
+    expect(res).toEqual({ workspaces: [] });
+  });
+});

@@ -28,14 +28,20 @@ interface OverviewResponse {
 
 const useOverview = () => {
   const fetch = useFetch();
+  const user = useUser();
   const load = useCallback(async () => {
+    // Only call /user/overview when the server says it is enabled for this user.
+    const gate = await fetch('/user/overview/enabled');
+    if (!gate.ok || !(await gate.json())?.enabled) {
+      throw new Error('overview_off');
+    }
     const res = await fetch('/user/overview');
     if (!res.ok) {
       throw new Error(String(res.status));
     }
     return (await res.json()) as OverviewResponse;
   }, []);
-  return useSWR<OverviewResponse>('overview', load, {
+  return useSWR<OverviewResponse>(user?.engineUi?.overview ? 'overview' : null, load, {
     revalidateOnFocus: false,
   });
 };
