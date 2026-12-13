@@ -11,6 +11,7 @@ import {
   TRIAL_DAYS,
   TRIALS_ENABLED,
   planDisplayName,
+  isPurchasableTier,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
@@ -396,7 +397,16 @@ export class StripeService extends PaymentProviderAbstract {
     );
   }
 
+  // In-house (ULTIMATE) and the unsold PRO can never be bought, whatever the
+  // DTO validation lets through.
+  private assertPurchasable(billing: string) {
+    if (!isPurchasableTier(billing)) {
+      throw new BadRequestException('This plan cannot be purchased');
+    }
+  }
+
   async prorate(organizationId: string, body: BillingSubscribeDto) {
+    this.assertPurchasable(body.billing);
     const org = await this._organizationService.getOrgById(organizationId);
     const customer = await this.createOrGetCustomer(org!);
     const priceData = pricing[body.billing];
@@ -1117,6 +1127,7 @@ body.period === 'MONTHLY'
     body: BillingSubscribeDto,
     allowTrial: boolean
   ) {
+    this.assertPurchasable(body.billing);
     const id = makeId(10);
     const priceData = pricing[body.billing];
     const org = await this._organizationService.getOrgById(organizationId);
@@ -1175,6 +1186,7 @@ body.period === 'MONTHLY'
     body: BillingSubscribeDto,
     allowTrial: boolean
   ) {
+    this.assertPurchasable(body.billing);
     const id = makeId(10);
     const priceData = pricing[body.billing];
     const org = await this._organizationService.getOrgById(organizationId);

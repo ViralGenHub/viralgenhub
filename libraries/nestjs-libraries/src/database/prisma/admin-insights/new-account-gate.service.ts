@@ -22,7 +22,10 @@ export class NewAccountGateService {
     org: {
       id: string;
       createdAt: Date;
-      subscription?: { isLifetime?: boolean | null } | null;
+      subscription?: {
+        isLifetime?: boolean | null;
+        subscriptionTier?: string | null;
+      } | null;
     },
     now: Date = new Date()
   ): Promise<NewAccountGate> {
@@ -49,6 +52,7 @@ export class NewAccountGateService {
       exempt: isExcludedOrg({
         id: org.id,
         isLifetime: org.subscription?.isLifetime,
+        subscriptionTier: org.subscription?.subscriptionTier,
         hasSuperAdmin: superAdmin > 0,
       }),
     });

@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { pricing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
+import {
+  canProviderSetTier,
+  isInHouseTier,
+  pricing,
+} from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { SubscriptionRepository } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.repository';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
@@ -44,6 +48,14 @@ export class SubscriptionService {
 
   async deleteSubscription(customerId: string, provider: string) {
     if (!(await this.isManagedBy(customerId, provider))) {
+      return { count: 0 };
+    }
+    // A provider cancellation never removes an In-house subscription.
+    const existing =
+      await this._subscriptionRepository.getSubscriptionByCustomerId(
+        customerId
+      );
+    if (isInHouseTier(existing?.subscriptionTier)) {
       return { count: 0 };
     }
     await this.modifySubscription(
@@ -268,6 +280,17 @@ export class SubscriptionService {
       if (!(await this.isManagedBy(customerId, provider))) {
         return {};
       }
+      // A provider webhook (no `org`; admin grants pass one) may never set or
+      // overwrite In-house (ULTIMATE).
+      if (!org) {
+        const current =
+          await this._subscriptionRepository.getSubscriptionByCustomerId(
+            customerId
+          );
+        if (!canProviderSetTier(billing, current?.subscriptionTier)) {
+          return {};
+        }
+      }
       try {
         const load = await this.modifySubscription(
           customerId,
@@ -310,6 +333,10 @@ export class SubscriptionService {
       organizationId
     );
     if (current && (current.isLifetime || current.provider !== provider)) {
+      return {};
+    }
+    // RevenueCat and other providers can never set or overwrite In-house.
+    if (!canProviderSetTier(billing, current?.subscriptionTier)) {
       return {};
     }
 

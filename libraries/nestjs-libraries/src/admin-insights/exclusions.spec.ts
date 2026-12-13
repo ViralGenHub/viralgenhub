@@ -21,6 +21,11 @@ describe('exclusions', () => {
     expect(exclusionReasons({ id: 'o1' }, { ADMIN_EXCLUDE_ORGS: 'o1' })).toEqual(['listed']);
   });
 
+  it('excludes In-house (ULTIMATE) workspaces as in-house', () => {
+    expect(exclusionReasons({ id: 'o1', subscriptionTier: 'ULTIMATE' }, {})).toEqual(['in-house']);
+    expect(isExcludedOrg({ id: 'o1', subscriptionTier: 'TEAM' }, {})).toBe(false);
+  });
+
   it('reports every reason that applies', () => {
     expect(
       exclusionReasons(

@@ -578,6 +578,7 @@
   "billing_and_subscription": "Billing & Subscription",
   "billing_and_subscription_description": "Keep track of your subscription, update your payment method and download your invoices",
   "billing_current_plan": "Current Plan",
+  "billing_inhouse_plan": "This workspace is on the In-house plan. It is not sold and has nothing to upgrade.",
   "billing_upgrade": "Upgrade",
   "billing_downgrade": "Downgrade",
   "billing_switch_to_yearly": "Switch to yearly",

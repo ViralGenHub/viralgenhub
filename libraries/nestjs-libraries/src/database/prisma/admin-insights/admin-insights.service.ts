@@ -42,6 +42,7 @@ const userFacts = (user: UserBase, facts: OrgFacts, env = process.env) => {
       {
         id: orgId,
         isLifetime: sub?.isLifetime,
+        subscriptionTier: sub?.subscriptionTier,
         hasSuperAdmin: facts.superAdminOrgIds.includes(orgId),
       },
       env

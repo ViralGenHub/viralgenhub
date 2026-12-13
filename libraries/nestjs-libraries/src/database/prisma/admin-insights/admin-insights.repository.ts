@@ -42,7 +42,11 @@ export interface OrgFacts {
   firstScheduled: Array<{ organizationId: string; at: Date | null }>;
   firstPublished: Array<{ organizationId: string; at: Date | null }>;
   superAdminOrgIds: string[];
-  subscriptions: Array<{ organizationId: string; isLifetime: boolean }>;
+  subscriptions: Array<{
+    organizationId: string;
+    isLifetime: boolean;
+    subscriptionTier?: string | null;
+  }>;
 }
 
 // Read-only queries for the super-admin Insights and Funnel pages. Selects
@@ -192,7 +196,11 @@ export class AdminInsightsRepository {
         }),
         this._subscription.model.subscription.findMany({
           where: { organizationId: inOrgs, deletedAt: null },
-          select: { organizationId: true, isLifetime: true },
+          select: {
+            organizationId: true,
+            isLifetime: true,
+            subscriptionTier: true,
+          },
         }),
       ]);
 

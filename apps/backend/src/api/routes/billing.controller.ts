@@ -1,4 +1,7 @@
-import { TRIALS_ENABLED } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
+import {
+  isInHouseTier,
+  TRIALS_ENABLED,
+} from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import {
   Body,
   Controller,
@@ -48,6 +51,16 @@ export class BillingController {
   private assertPaidPlansOpen() {
     if (process.env.STRIPE_SECRET_KEY?.startsWith('sk_test_')) {
       throw new HttpException('Paid plans are coming soon', 403);
+    }
+  }
+
+  // In-house (ULTIMATE) workspaces are not sold: nothing to buy or change.
+  private async assertNotInHouse(orgId: string) {
+    const current = await this._subscriptionService.getSubscriptionByOrganizationId(
+      orgId
+    );
+    if (isInHouseTier(current?.subscriptionTier)) {
+      throw new HttpException('This plan cannot be changed', 400);
     }
   }
 
@@ -110,6 +123,7 @@ export class BillingController {
     @Req() req: Request
   ) {
     this.assertPaidPlansOpen();
+    await this.assertNotInHouse(org.id);
     if (await this.assertNoOtherSubscribedAccount(user)) {
       return { blocked: true };
     }
@@ -133,6 +147,7 @@ export class BillingController {
     @Req() req: Request
   ) {
     this.assertPaidPlansOpen();
+    await this.assertNotInHouse(org.id);
     if (await this.assertNoOtherSubscribedAccount(user)) {
       return { blocked: true };
     }
@@ -245,6 +260,7 @@ export class BillingController {
     @GetOrgFromRequest() org: Organization,
     @Body() body: BillingSubscribeDto
   ) {
+    await this.assertNotInHouse(org.id);
     return (await this.provider(org)).prorate(org.id, body);
   }
 

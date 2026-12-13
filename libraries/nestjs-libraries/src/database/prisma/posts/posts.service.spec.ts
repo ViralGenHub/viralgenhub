@@ -110,6 +110,21 @@ describe('PostsService.changeDate, monthly X cap', () => {
     expect(repo.changeDate).toHaveBeenCalled();
   });
 
+  it('In-house caps X at 150: refuses the 151st item, allows the 150th', async () => {
+    const full = setup(queued('x'), 'ULTIMATE', 150);
+    await expect(
+      full.service.changeDate('org', 'p1', '2026-12-02T09:00:00Z', 'update')
+    ).rejects.toMatchObject({ status: 402 });
+    const room = setup(queued('x'), 'ULTIMATE', 149);
+    await room.service.changeDate('org', 'p1', '2026-12-02T09:00:00Z', 'update');
+    expect(room.repo.changeDate).toHaveBeenCalled();
+    // Business is still 60
+    const team = setup(queued('x'), 'TEAM', 60);
+    await expect(
+      team.service.changeDate('org', 'p1', '2026-12-02T09:00:00Z', 'update')
+    ).rejects.toMatchObject({ status: 402 });
+  });
+
   it('sends Free to a paid plan for any X date change', async () => {
     const { service } = setup(queued('x'), 'FREE', 0);
     await expect(

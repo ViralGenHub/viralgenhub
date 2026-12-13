@@ -170,7 +170,7 @@ export class RevenueCatProvider extends PaymentProviderAbstract {
 
     if (
       !['MONTHLY', 'YEARLY'].includes(period) ||
-      !['STANDARD', 'TEAM', 'PRO', 'ULTIMATE'].includes(billing)
+      !['STANDARD', 'TEAM'].includes(billing)
     ) {
       throw new HttpException(
         `Unknown RevenueCat product identifier: ${productId}`,
@@ -179,7 +179,7 @@ export class RevenueCatProvider extends PaymentProviderAbstract {
     }
 
     return {
-      billing: billing as 'STANDARD' | 'TEAM' | 'PRO' | 'ULTIMATE',
+      billing: billing as 'STANDARD' | 'TEAM',
       period: period as 'MONTHLY' | 'YEARLY',
     };
   }
