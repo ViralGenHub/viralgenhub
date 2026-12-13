@@ -6,6 +6,7 @@ import {
   FACTOR_LABELS,
   IdeaItem,
   platformName,
+  whyLines,
 } from '@gitroom/frontend/components/engine/ideas/idea.view';
 import { IdeaOdds } from '@gitroom/frontend/components/engine/ideas/idea.card';
 
@@ -56,7 +57,7 @@ export const IdeaDetail: FC<{
           <div className="text-textItemBlur">
             {idea.score === null
               ? t('ideas_score_none', 'No score: this idea is no longer a live opportunity')
-              : (idea.why || []).join(', ')}
+              : whyLines({ why: idea.why, sourceOutlier: null }).join('. ')}
           </div>
         )}
       </div>

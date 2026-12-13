@@ -6,7 +6,7 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
   expiryView,
   IdeaItem,
-  oddsTargets,
+  oddsQualified,
   oddsView,
   outlierX,
   platformName,
@@ -24,9 +24,13 @@ const DROP_REASONS = [
 
 export const IdeaOdds: FC<{ idea: IdeaItem }> = ({ idea }) => {
   const t = useT();
-  const targets = oddsTargets(idea);
+  const targets = oddsQualified(idea);
   if (!targets.length) {
-    return null;
+    return (
+      <div className="text-textItemBlur">
+        {t('ideas_odds_none', 'Not enough cross-platform history yet')}
+      </div>
+    );
   }
   return (
     <ul className="flex flex-col gap-[2px] text-textItemBlur">
@@ -34,21 +38,11 @@ export const IdeaOdds: FC<{ idea: IdeaItem }> = ({ idea }) => {
         const o = oddsView(tp);
         return (
           <li key={tp.platform}>
-            {o.thin
-              ? t('ideas_odds_thin', '{{to}}: not enough history (n={{n}})', {
-                  to: o.to,
-                  n: o.n,
-                })
-              : t(
-                  'ideas_odds',
-                  '{{from}} hits also did 2x or more on {{to}} {{pct}}% of the time (n={{n}})',
-                  {
-                    from: platformName(idea.sourcePlatform),
-                    to: o.to,
-                    pct: o.pct,
-                    n: o.n,
-                  }
-                )}
+            {t(
+              'ideas_odds_chance',
+              '{{to}}: {{pct}}% chance (from {{n}} past cases)',
+              { to: o.to, pct: o.pct, n: o.n }
+            )}
           </li>
         );
       })}
@@ -89,7 +83,13 @@ export const IdeaCard: FC<{
       >
         {idea.topic}
       </button>
-      {!!idea.claim && <div className="text-textItemBlur">{idea.claim}</div>}
+      {!!idea.claim && (
+        <div className="text-textItemBlur italic">
+          {'\u201C'}
+          {idea.claim}
+          {'\u201D'}
+        </div>
+      )}
 
       <div className="text-textItemBlur">
         {t('ideas_source', 'Source')}:{' '}
@@ -125,15 +125,19 @@ export const IdeaCard: FC<{
                 score: scoreText(idea.score),
               })}
             </span>
-            {!!whyLines(idea).length && (
-              <span className="text-textItemBlur">
-                {' · '}
-                {t('ideas_why', 'Why')}: {whyLines(idea).slice(0, 2).join(', ')}
-              </span>
-            )}
           </>
         )}
       </div>
+      {idea.score !== null && !!whyLines(idea).length && (
+        <ul className="flex flex-col gap-[2px] text-textItemBlur">
+          {whyLines(idea)
+            .slice(0, 2)
+            .map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+        </ul>
+      )}
+
 
       <div
         className={clsx(

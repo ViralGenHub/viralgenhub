@@ -13,6 +13,8 @@ export interface OverviewRow {
   publishedLast7Days: number;
   failedLast24Hours: number;
   drafts: number;
+  newIdeas: number;
+  ownWinsLast7Days: number;
 }
 
 export interface OverviewResponse {
@@ -74,6 +76,8 @@ export class OverviewService {
         publishedLast7Days: counts.published7d.get(o.id) || 0,
         failedLast24Hours: counts.failed24h.get(o.id) || 0,
         drafts: counts.drafts.get(o.id) || 0,
+        newIdeas: counts.newIdeas.get(o.id) || 0,
+        ownWinsLast7Days: counts.ownWins7d.get(o.id) || 0,
       })),
     };
   }

@@ -128,8 +128,10 @@ export class IdeaService {
     };
 
     if (existing) {
-      if (existing.status === 'DROPPED' && !existing.deletedAt) {
-        // the board belongs to the user: only the sync clock moves
+      if (existing.status !== 'NEW' && !existing.deletedAt) {
+        // the board belongs to the user: once an idea has moved on (approved,
+        // made, posted, dropped) the engine leaves it alone; only the sync
+        // clock moves so the stale-purge does not take it
         await this._ideaRepository.update(orgId, existing.id, {
           lastSyncedAt: refreshed.lastSyncedAt,
         });
@@ -137,12 +139,23 @@ export class IdeaService {
           id: existing.id,
           externalId: c.id,
           action: 'skipped',
-          reason: 'dropped_by_user',
+          reason:
+            existing.status === 'DROPPED' ? 'dropped_by_user' : 'already_actioned',
         };
       }
+      // still NEW (or revived): the engine's latest wording and numbers win.
       // never overwrites status, feedback or dropReason
       await this._ideaRepository.update(orgId, existing.id, {
         ...refreshed,
+        topic: c.topic,
+        claim: c.claim,
+        sourceUrl: c.source.url,
+        sourceChannel: c.source.channel,
+        sourcePublishedAt: c.source.published
+          ? new Date(c.source.published)
+          : null,
+        formatClass: c.format_class,
+        blueprintRef: c.blueprint_ref,
         deletedAt: null,
       });
       return { id: existing.id, externalId: c.id, action: 'updated' };

@@ -20,6 +20,8 @@ interface OverviewRow {
   publishedLast7Days: number;
   failedLast24Hours: number;
   drafts: number;
+  newIdeas: number;
+  ownWinsLast7Days: number;
 }
 
 interface OverviewResponse {
@@ -132,6 +134,10 @@ export const OverviewComponent: FC = () => {
                 {t('overview_col_failed', 'Failed (24 hours)')}
               </th>
               <th className={header}>{t('overview_col_drafts', 'Drafts')}</th>
+              <th className={header}>{t('overview_col_ideas', 'New ideas')}</th>
+              <th className={header}>
+                {t('overview_col_wins', 'Own wins (7 days)')}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -185,6 +191,8 @@ export const OverviewComponent: FC = () => {
                     )}
                   </td>
                   <td className={cell}>{row.drafts}</td>
+                  <td className={cell}>{row.newIdeas ?? 0}</td>
+                  <td className={cell}>{row.ownWinsLast7Days ?? 0}</td>
                 </tr>
               );
             })}

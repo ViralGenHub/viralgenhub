@@ -41,7 +41,7 @@ export type IdeaItem = {
 };
 
 // below this many past cases we show no percentage
-export const MIN_ODDS_N = 10;
+export const MIN_ODDS_N = 5;
 
 const PLATFORM_NAMES: Record<string, string> = {
   youtube: 'YouTube',
@@ -93,7 +93,23 @@ export const oddsTargets = (
       (idea.sourcePlatform || '').toLowerCase()
   );
 
-export const scoreText = (score: number) => String(Math.round(score));
+// The engine sends 0..1; the card shows 0..100.
+export const scoreText = (score: number) =>
+  String(Math.round(score <= 1 ? score * 100 : score));
+
+// Only cross-platform odds with enough past cases are worth showing.
+export const oddsQualified = (
+  idea: Pick<IdeaItem, 'sourcePlatform' | 'targetPlatforms'>
+) =>
+  oddsTargets(idea).filter(
+    (tp) =>
+      tp.transferProb !== null &&
+      tp.transferProb !== undefined &&
+      tp.n >= MIN_ODDS_N
+  );
+
+// Defensive: older exports sent "key: text" reasons.
+const WHY_PREFIX = /^[a-z_]+:\s+/;
 
 // The multiplier comes from one field only (sourceOutlier). Free-text reasons
 // that quote their own multiplier are dropped so two numbers can never show.
@@ -101,9 +117,14 @@ const MULTIPLIER = /\b\d+(\.\d+)?\s*[x\u00d7]/i;
 export const whyLines = (
   idea: Pick<IdeaItem, 'why' | 'sourceOutlier'>
 ): string[] =>
-  (idea.why || []).filter(
-    (w) => idea.sourceOutlier === null || idea.sourceOutlier === undefined || !MULTIPLIER.test(w)
-  );
+  (idea.why || [])
+    .map((w) => w.replace(WHY_PREFIX, ''))
+    .filter(
+      (w) =>
+        idea.sourceOutlier === null ||
+        idea.sourceOutlier === undefined ||
+        !MULTIPLIER.test(w)
+    );
 
 // Readable names for the engine's score factors.
 export const FACTOR_LABELS: Record<string, [string, string]> = {

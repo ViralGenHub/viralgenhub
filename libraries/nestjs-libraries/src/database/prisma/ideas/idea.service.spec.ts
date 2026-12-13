@@ -312,13 +312,26 @@ describe('IdeaService.upsertContract', () => {
     ]);
   });
 
-  it('never overwrites status, feedback or dropReason on update', async () => {
+  it('updates a NEW idea in place: topic, claim, score, why, targets', async () => {
     const { repo, service } = make();
     await service.upsertContract('orgA', contract());
-    Object.assign(repo.ideas[0], { status: 'MADE', feedback: 'more', dropReason: 'x' });
-    const r = await service.upsertContract('orgA', contract({ score: 0.5, status: 'new' }));
+    const r = await service.upsertContract(
+      'orgA',
+      contract({ topic: 'New topic', claim: 'New hook', score: 0.5, why: ['Short reason'] } as any)
+    );
     expect(r.action).toBe('updated');
-    expect(repo.ideas[0]).toMatchObject({ status: 'MADE', feedback: 'more', dropReason: 'x', score: 0.5 });
+    expect(repo.ideas).toHaveLength(1);
+    expect(repo.ideas[0]).toMatchObject({ status: 'NEW', topic: 'New topic', claim: 'New hook', score: 0.5, why: ['Short reason'] });
+  });
+
+  it.each(['APPROVED', 'MADE', 'POSTED'])('leaves a %s idea unchanged and returns 200-style skipped', async (st) => {
+    const { repo, service } = make();
+    await service.upsertContract('orgA', contract());
+    Object.assign(repo.ideas[0], { status: st, feedback: 'more', dropReason: 'x' });
+    const r = await service.upsertContract('orgA', contract({ score: 0.5, topic: 'Changed', status: 'new' } as any));
+    expect(r).toMatchObject({ action: 'skipped', reason: 'already_actioned' });
+    expect(repo.ideas[0]).toMatchObject({ status: st, feedback: 'more', dropReason: 'x', score: 0.78 });
+    expect(repo.ideas[0].topic).not.toBe('Changed');
   });
 
   it('skips a dropped idea and keeps it dropped', async () => {

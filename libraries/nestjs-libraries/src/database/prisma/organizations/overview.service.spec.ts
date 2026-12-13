@@ -31,6 +31,8 @@ const build = (orgs: any[], counts: any = {}) => {
       published7d: new Map(),
       failed24h: new Map(),
       drafts: new Map(),
+      newIdeas: new Map(),
+      ownWins7d: new Map(),
       ...counts,
     }),
   };
@@ -71,6 +73,8 @@ describe('OverviewService', () => {
       published7d: new Map([['a', 9]]),
       failed24h: new Map([['a', 1]]),
       drafts: new Map([['a', 3]]),
+      newIdeas: new Map([['a', 4]]),
+      ownWins7d: new Map([['a', 2]]),
     });
     const res = await service.getOverview('u1');
     expect(res.workspaces[0]).toEqual({
@@ -83,12 +87,16 @@ describe('OverviewService', () => {
       publishedLast7Days: 9,
       failedLast24Hours: 1,
       drafts: 3,
+      newIdeas: 4,
+      ownWinsLast7Days: 2,
     });
     expect(res.workspaces[1]).toMatchObject({
       plan: 'FREE',
       channels: 0,
       nextScheduledAt: null,
       drafts: 0,
+      newIdeas: 0,
+      ownWinsLast7Days: 0,
     });
   });
 

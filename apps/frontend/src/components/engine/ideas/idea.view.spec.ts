@@ -2,6 +2,7 @@ import {
   expiryView,
   groupByStatus,
   IdeaItem,
+  oddsQualified,
   oddsTargets,
   oddsView,
   outlierX,
@@ -15,7 +16,7 @@ const idea = (over: Partial<IdeaItem>): IdeaItem =>
   ({ id: 'i', status: 'NEW', expiresAt: null, ...over } as IdeaItem);
 
 describe('idea card view rules', () => {
-  it('odds carry n and show a percentage only from n=10', () => {
+  it('odds carry n and show a percentage only from n=5', () => {
     expect(oddsView({ platform: 'tiktok', transferProb: 0.68, n: 41, note: '' })).toMatchObject({
       thin: false,
       pct: 68,
@@ -68,9 +69,20 @@ describe('idea card consistency rules', () => {
     expect(oddsTargets(i).map((t) => t.platform)).toEqual(['tiktok']);
     expect(oddsTargets(idea({ sourcePlatform: 'youtube', targetPlatforms: [tp('youtube')] }))).toEqual([]);
   });
-  it('score is a whole number', () => {
+  it('score is a whole number on 0..100 (engine sends 0..1)', () => {
     expect(scoreText(95)).toBe('95');
     expect(scoreText(94.6)).toBe('95');
+    expect(scoreText(0.7427)).toBe('74');
+    expect(scoreText(1)).toBe('100');
+  });
+  it('why strips a leading "key: " prefix', () => {
+    expect(whyLines({ why: ['on_niche: topic label', 'Still gaining ~7,700 views an hour'], sourceOutlier: null })).toEqual(['topic label', 'Still gaining ~7,700 views an hour']);
+  });
+  it('odds need n>=5 and a probability, and never name the source', () => {
+    const t = (platform: string, transferProb: number | null, n: number) => ({ platform, transferProb, n, note: '' });
+    const i = idea({ sourcePlatform: 'youtube', targetPlatforms: [t('youtube', 0.5, 50), t('tiktok', 0.68, 41), t('instagram', 0.9, 4), t('bluesky', null, 9)] });
+    expect(oddsQualified(i).map((x) => x.platform)).toEqual(['tiktok']);
+    expect(oddsQualified(idea({ sourcePlatform: 'youtube', targetPlatforms: [t('instagram', 0.9, 4)] }))).toEqual([]);
   });
   it('a reason that quotes its own multiplier is dropped when the field has one', () => {
     const why = ['Beat its channel median 3x', 'Fits your niche'];

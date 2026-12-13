@@ -8,6 +8,8 @@ export interface OverviewCounts {
   published7d: Map<string, number>;
   failed24h: Map<string, number>;
   drafts: Map<string, number>;
+  newIdeas: Map<string, number>;
+  ownWins7d: Map<string, number>;
 }
 
 // Grouped reads for the portfolio overview: one query per figure for ALL the
@@ -16,7 +18,9 @@ export interface OverviewCounts {
 export class OverviewRepository {
   constructor(
     private _integration: PrismaRepository<'integration'>,
-    private _post: PrismaRepository<'post'>
+    private _post: PrismaRepository<'post'>,
+    private _idea: PrismaRepository<'idea'>,
+    private _outcome: PrismaRepository<'postOutcome'>
   ) {}
 
   async getCounts(orgIds: string[], now = new Date()): Promise<OverviewCounts> {
@@ -27,6 +31,8 @@ export class OverviewRepository {
       published7d: new Map(),
       failed24h: new Map(),
       drafts: new Map(),
+      newIdeas: new Map(),
+      ownWins7d: new Map(),
     };
     if (!orgIds.length) {
       return empty;
@@ -45,7 +51,7 @@ export class OverviewRepository {
       parentPostId: null,
     };
 
-    const [total, disconnected, next, published, failed, drafts] =
+    const [total, disconnected, next, published, failed, drafts, ideas, wins] =
       await Promise.all([
         this._integration.model.integration.groupBy({
           by: ['organizationId'],
@@ -85,6 +91,27 @@ export class OverviewRepository {
           where: { ...livePost, state: 'DRAFT' },
           _count: { _all: true },
         }),
+        // New ideas still worth acting on: status NEW, not deleted, not expired
+        this._idea.model.idea.groupBy({
+          by: ['organizationId'],
+          where: {
+            organizationId: { in: orgIds },
+            deletedAt: null,
+            status: 'NEW',
+            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+          },
+          _count: { _all: true },
+        }),
+        // Own wins: distinct posts with a winning outcome in the last 7 days
+        // (same flag the Results page uses); grouped by org+post, counted below.
+        this._outcome.model.postOutcome.groupBy({
+          by: ['organizationId', 'postId'],
+          where: {
+            organizationId: { in: orgIds },
+            ownWin: true,
+            takenAt: { gte: since7d },
+          },
+        }),
       ]);
 
     total.forEach((r) => empty.channelsTotal.set(r.organizationId, r._count._all));
@@ -99,6 +126,13 @@ export class OverviewRepository {
     published.forEach((r) => empty.published7d.set(r.organizationId, r._count._all));
     failed.forEach((r) => empty.failed24h.set(r.organizationId, r._count._all));
     drafts.forEach((r) => empty.drafts.set(r.organizationId, r._count._all));
+    ideas.forEach((r) => empty.newIdeas.set(r.organizationId, r._count._all));
+    wins.forEach((r) =>
+      empty.ownWins7d.set(
+        r.organizationId,
+        (empty.ownWins7d.get(r.organizationId) || 0) + 1
+      )
+    );
     return empty;
   }
 }
