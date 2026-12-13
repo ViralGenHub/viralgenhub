@@ -1051,11 +1051,109 @@ export class PostsRepository {
     });
   }
 
+  // Non-deleted, non-draft post on one channel within `gapMinutes` of `date`.
+  // `excludeGroup` lets an edit ignore its own post.
+  findPostsNear(
+    orgId: string,
+    integrationId: string,
+    date: Date,
+    gapMinutes: number,
+    excludeGroup?: string
+  ) {
+    return this._post.model.post.findFirst({
+      where: {
+        organizationId: orgId,
+        integrationId,
+        deletedAt: null,
+        state: { not: 'DRAFT' },
+        ...(excludeGroup ? { group: { not: excludeGroup } } : {}),
+        publishDate: {
+          gt: dayjs(date).subtract(gapMinutes, 'minutes').toDate(),
+          lt: dayjs(date).add(gapMinutes, 'minutes').toDate(),
+        },
+      },
+      select: { id: true },
+    });
+  }
+
+  // Root posts of one channel since `since` (content only, for the duplicate check).
+  findRecentContent(
+    orgId: string,
+    integrationId: string,
+    since: Date,
+    excludeGroup?: string
+  ) {
+    return this._post.model.post.findMany({
+      where: {
+        organizationId: orgId,
+        integrationId,
+        deletedAt: null,
+        parentPostId: null,
+        state: { not: 'DRAFT' },
+        publishDate: { gte: since },
+        ...(excludeGroup ? { group: { not: excludeGroup } } : {}),
+      },
+      select: { content: true },
+    });
+  }
+
+  // Agent-created (API/MCP) root posts of one channel inside [from, to).
+  countAgentPosts(
+    orgId: string,
+    integrationId: string,
+    from: Date,
+    to: Date,
+    excludeGroup?: string
+  ) {
+    return this._post.model.post.count({
+      where: {
+        organizationId: orgId,
+        integrationId,
+        deletedAt: null,
+        parentPostId: null,
+        state: { not: 'DRAFT' },
+        creationMethod: { in: ['API', 'MCP'] },
+        publishDate: { gte: from, lt: to },
+        ...(excludeGroup ? { group: { not: excludeGroup } } : {}),
+      },
+    });
+  }
+
+  // Post times of one channel in a window (for the free-slot search).
+  getChannelPostDates(
+    orgId: string,
+    integrationId: string,
+    from: Date,
+    to: Date
+  ) {
+    return this._post.model.post.findMany({
+      where: {
+        organizationId: orgId,
+        integrationId,
+        deletedAt: null,
+        state: { not: 'DRAFT' },
+        publishDate: { gte: from, lte: to },
+      },
+      select: { publishDate: true },
+    });
+  }
+
   async getPostsCountsByDates(
     orgId: string,
     times: number[],
-    date: dayjs.Dayjs
+    date: dayjs.Dayjs,
+    integrationId?: string,
+    gapMinutes = 0
   ) {
+    const channelPosts =
+      gapMinutes > 0 && integrationId
+        ? await this.getChannelPostDates(
+            orgId,
+            integrationId,
+            date.clone().subtract(gapMinutes, 'minutes').toDate(),
+            date.clone().add(1, 'day').add(gapMinutes, 'minutes').toDate()
+          )
+        : [];
     const dates = await this._post.model.post.findMany({
       where: {
         deletedAt: null,
@@ -1071,6 +1169,14 @@ export class PostsRepository {
     return times.filter(
       (time) =>
         date.clone().add(time, 'minutes').isAfter(dayjs.utc()) &&
+        !channelPosts.find(
+          (p) =>
+            Math.abs(
+              dayjs
+                .utc(p.publishDate)
+                .diff(date.clone().add(time, 'minutes'), 'minutes', true)
+            ) < gapMinutes
+        ) &&
         !dates.find((dateFind) => {
           return (
             dayjs

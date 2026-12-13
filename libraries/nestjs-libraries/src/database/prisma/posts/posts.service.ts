@@ -1,9 +1,17 @@
 import {
+  agentGuardConfig,
+  contentHash,
+  DailyCapException,
+  isAgentMethod,
+  SlotTakenException,
+} from '@gitroom/nestjs-libraries/database/prisma/posts/agent.guards';
+import {
   BadRequestException,
   HttpException,
   Injectable,
   NotFoundException,
   ValidationPipe,
+  ConflictException,
 } from '@nestjs/common';
 import { PostsRepository } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.repository';
 import { CreatePostDto } from '@gitroom/nestjs-libraries/dtos/posts/create.post.dto';
@@ -317,7 +325,9 @@ export class PostsService {
     orgId: string,
     postId: string,
     date: number,
-    forceRefresh = false
+    forceRefresh = false,
+    // Outcome snapshots need to tell a provider failure from "no numbers"
+    throwErrors = false
   ): Promise<AnalyticsData[] | { missing: true }> {
     const post = await this._postRepository.getPostById(postId, orgId);
     if (!post || !post.releaseId) {
@@ -346,6 +356,9 @@ export class PostsService {
         getIntegration
       );
       if (!data) {
+        if (throwErrors) {
+          throw new Error('Channel token could not be refreshed');
+        }
         return [];
       }
 
@@ -359,6 +372,9 @@ export class PostsService {
         }
       } else {
         await this._integrationService.disconnectChannel(orgId, getIntegration);
+        if (throwErrors) {
+          throw new Error('Channel was disconnected');
+        }
         return [];
       }
     }
@@ -391,12 +407,36 @@ export class PostsService {
     } catch (e) {
       // Retry once with a refreshed token
       if (e instanceof RefreshToken && !forceRefresh) {
-        return this.checkPostAnalytics(orgId, postId, date, true);
+        return this.checkPostAnalytics(orgId, postId, date, true, throwErrors);
       }
       console.log(e);
+      if (throwErrors) {
+        throw e;
+      }
     }
 
     return [];
+  }
+
+  // One normalised numbers snapshot of a published post for the Results
+  // outcomes. Goes through the same provider path (and token-refresh retry) as
+  // checkPostAnalytics; provider failures throw so the caller can record ERROR.
+  async fetchPostMetrics(orgId: string, postId: string) {
+    const post = await this._postRepository.getPostById(postId, orgId);
+    if (!post || !post.releaseId) {
+      return { supported: false as const, missing: true, data: [] as AnalyticsData[] };
+    }
+    const provider = this._integrationManager.getSocialIntegration(
+      post.integration.providerIdentifier
+    );
+    if (!provider?.postAnalytics) {
+      return { supported: false as const, missing: false, data: [] as AnalyticsData[] };
+    }
+    const data = await this.checkPostAnalytics(orgId, postId, 7, false, true);
+    if (!Array.isArray(data)) {
+      return { supported: true as const, missing: true, data: [] as AnalyticsData[] };
+    }
+    return { supported: true as const, missing: false, data };
   }
 
   async getStatistics(orgId: string, id: string) {
@@ -1309,6 +1349,117 @@ export class PostsService {
     );
   }
 
+  // Slot gap, duplicate text and shared daily cap. All env-driven and off by
+  // default (see agent.guards.ts). Only new 'schedule' saves are checked, and a
+  // post that is being re-saved ignores its own group.
+  private async enforceAgentGuards(
+    orgId: string,
+    body: CreatePostDto,
+    creationMethod: CreationMethod
+  ): Promise<string | undefined> {
+    if (body.type !== 'schedule' || !isAgentMethod(creationMethod)) {
+      return undefined;
+    }
+    let downgradeReason: string | undefined;
+    const cfg = agentGuardConfig();
+    if (
+      !cfg.minSlotGapMinutes &&
+      !cfg.duplicateContentDays &&
+      !cfg.dailyCapPerChannel
+    ) {
+      return undefined;
+    }
+    for (const post of body.posts) {
+      const integrationId = post.integration?.id;
+      const when = dayjs.utc(post.date || body.date);
+      if (!integrationId || !when.isValid()) {
+        continue;
+      }
+      const group = post.group;
+
+      if (
+        cfg.minSlotGapMinutes &&
+        (await this._postRepository.findPostsNear(
+          orgId,
+          integrationId,
+          when.toDate(),
+          cfg.minSlotGapMinutes,
+          group
+        ))
+      ) {
+        throw new SlotTakenException(cfg.minSlotGapMinutes);
+      }
+
+      if (cfg.duplicateContentDays && post.value?.[0]?.content) {
+        const hash = contentHash(post.value[0].content);
+        const recent = await this._postRepository.findRecentContent(
+          orgId,
+          integrationId,
+          dayjs.utc().subtract(cfg.duplicateContentDays, 'days').toDate(),
+          group
+        );
+        if (recent.some((r) => contentHash(r.content) === hash)) {
+          downgradeReason = `duplicate: this channel already has the same text within ${cfg.duplicateContentDays} days, saved as a draft instead of scheduled`;
+          continue;
+        }
+      }
+
+      if (cfg.dailyCapPerChannel) {
+        const used = await this._postRepository.countAgentPosts(
+          orgId,
+          integrationId,
+          when.startOf('day').toDate(),
+          when.startOf('day').add(1, 'day').toDate(),
+          group
+        );
+        if (used >= cfg.dailyCapPerChannel) {
+          throw new DailyCapException(cfg.dailyCapPerChannel);
+        }
+      }
+    }
+    if (downgradeReason) {
+      body.type = 'draft';
+    }
+    return downgradeReason;
+  }
+
+  // Redis handle, overridable in tests.
+  guardRedis: any = ioRedis;
+
+  // One short lock per channel around guard check + insert, so two simultaneous
+  // agent calls cannot both pass the slot/cap/duplicate checks.
+  private async withGuardLocks<T>(
+    integrationIds: string[],
+    fn: () => Promise<T>
+  ): Promise<T> {
+    const keys = [...new Set(integrationIds)]
+      .sort()
+      .map((i) => `guardlock:${i}`);
+    const held: string[] = [];
+    try {
+      for (const key of keys) {
+        let got = false;
+        for (let i = 0; i < 50 && !got; i++) {
+          got = (await this.guardRedis.set(key, '1', 'EX', 30, 'NX')) === 'OK';
+          if (!got) {
+            await new Promise((r) => setTimeout(r, 100));
+          }
+        }
+        if (!got) {
+          throw new ConflictException(
+            'Another post for this channel is being created right now. Retry in a moment.'
+          );
+        }
+        held.push(key);
+      }
+      return await fn();
+    } finally {
+      for (const key of held) {
+        await this.guardRedis.del(key);
+      }
+    }
+  }
+
   async createPost(
     orgId: string,
     body: CreatePostDto,
@@ -1329,6 +1480,43 @@ export class PostsService {
         msg: expiredPostMessage,
       });
     }
+    const cfg = agentGuardConfig();
+    const guarded =
+      body.type === 'schedule' &&
+      isAgentMethod(creationMethod) &&
+      (cfg.minSlotGapMinutes ||
+        cfg.duplicateContentDays ||
+        cfg.dailyCapPerChannel);
+    if (!guarded) {
+      return this.createPostUnlocked(orgId, body, creationMethod, keepGroup);
+    }
+    return this.withGuardLocks(
+      body.posts.map((p) => p.integration?.id).filter(Boolean),
+      async () => {
+        const reason = await this.enforceAgentGuards(
+          orgId,
+          body,
+          creationMethod
+        );
+        const out = await this.createPostUnlocked(
+          orgId,
+          body,
+          creationMethod,
+          keepGroup
+        );
+        return reason
+          ? out.map((o) => ({ ...o, downgradedToDraft: true, reason }))
+          : out;
+      }
+    );
+  }
+
+  private async createPostUnlocked(
+    orgId: string,
+    body: CreatePostDto,
+    creationMethod: CreationMethod,
+    keepGroup = false
+  ): Promise<any[]> {
     const postList = [];
     const batchId = uuidv4();
     for (const post of body.posts) {
@@ -1873,7 +2061,8 @@ export class PostsService {
       orgId,
       findTimes.length ? findTimes : [120, 400, 700],
       dayjs.utc().startOf('day'),
-      0
+      0,
+      integrationId
     );
   }
 
@@ -1890,7 +2079,8 @@ export class PostsService {
     orgId: string,
     times: number[],
     date: dayjs.Dayjs,
-    daysChecked: number
+    daysChecked: number,
+    integrationId?: string
   ): Promise<string> {
     // stop searching after a year so an empty times list can never recurse forever
     if (daysChecked > 365) {
@@ -1903,7 +2093,9 @@ export class PostsService {
     const list = await this._postRepository.getPostsCountsByDates(
       orgId,
       times,
-      date
+      date,
+      integrationId,
+      agentGuardConfig().minSlotGapMinutes
     );
 
     if (!list.length) {
@@ -1911,7 +2103,8 @@ export class PostsService {
         orgId,
         times,
         date.add(1, 'day'),
-        daysChecked + 1
+        daysChecked + 1,
+        integrationId
       );
     }
 

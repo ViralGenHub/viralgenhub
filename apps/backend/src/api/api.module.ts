@@ -35,6 +35,7 @@ import { ShortLinkService } from '@gitroom/nestjs-libraries/short-linking/short.
 import { WebhookController } from '@gitroom/backend/api/routes/webhooks.controller';
 import { SignatureController } from '@gitroom/backend/api/routes/signature.controller';
 import { AutopostController } from '@gitroom/backend/api/routes/autopost.controller';
+import { IdeasController } from '@gitroom/backend/api/routes/ideas.controller';
 import { SetsController } from '@gitroom/backend/api/routes/sets.controller';
 import { ThirdPartyController } from '@gitroom/backend/api/routes/third-party.controller';
 import { MonitorController } from '@gitroom/backend/api/routes/monitor.controller';
@@ -56,6 +57,7 @@ import { AppleProvider } from '@gitroom/backend/services/auth/providers/apple.pr
 import { FarcasterProvider } from '@gitroom/backend/services/auth/providers/farcaster.provider';
 import { WalletProvider } from '@gitroom/backend/services/auth/providers/wallet.provider';
 import { OauthProvider } from '@gitroom/backend/services/auth/providers/oauth.provider';
+import { ResultsController } from '@gitroom/backend/api/routes/results.controller';
 import { StripeController } from '@gitroom/backend/api/routes/stripe.controller';
 
 const authenticatedController = [
@@ -73,6 +75,7 @@ const authenticatedController = [
   SignatureController,
   AutopostController,
   SetsController,
+  IdeasController,
   ThirdPartyController,
   OAuthAppController,
   ApprovedAppsController,
@@ -80,6 +83,7 @@ const authenticatedController = [
   AnnouncementsController,
   AdminController,
   AdminInsightsController,
+  ResultsController,
 ];
 @Module({
   imports: [UploadModule],

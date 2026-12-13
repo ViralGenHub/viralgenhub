@@ -54,7 +54,7 @@ const build = () => {
   };
   const none: any = {};
   const controller = new PublicIntegrationsController(
-    none, none, media, none, none, none, none, none, none, none, none, none
+    none, none, media, none, none, none, none, none, none, none, none, none, none
   );
   return { controller, media };
 };
