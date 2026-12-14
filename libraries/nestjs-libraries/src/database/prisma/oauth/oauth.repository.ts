@@ -275,6 +275,11 @@ export class OAuthRepository {
       select: {
         id: true,
         createdAt: true,
+        // updatedAt moves whenever the grant is renewed or a token is issued, so
+        // it is the closest thing to "last used" the model keeps
+        updatedAt: true,
+        organizationId: true,
+        organization: { select: { name: true } },
         oauthApp: {
           select: {
             id: true,

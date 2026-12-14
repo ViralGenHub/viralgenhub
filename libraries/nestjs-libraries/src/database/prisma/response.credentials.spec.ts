@@ -224,3 +224,48 @@ describe('#148 Facebook page picker', () => {
     expect(JSON.stringify(res)).not.toContain('page-token');
   });
 });
+
+describe('approved apps: which workspace', () => {
+  const row = (id: string, org: string, orgName: string, updatedAt: Date) => ({
+    id,
+    createdAt: new Date('2026-12-01'),
+    updatedAt,
+    organizationId: org,
+    organization: { name: orgName },
+    oauthApp: { id: 'app1', name: 'Claude' },
+  });
+
+  it('returns workspace name and last used, current workspace first', async () => {
+    const repo: any = {
+      getApprovedApps: jest.fn(async () => [
+        row('a1', 'orgB', 'Other workspace', new Date('2026-12-10')),
+        row('a2', 'orgA', 'Main workspace', new Date('2026-12-12')),
+      ]),
+    };
+    const res: any[] = await new OAuthService(repo).getApprovedApps('u1', 'orgA');
+    expect(res.map((r) => r.id)).toEqual(['a2', 'a1']);
+    expect(res[0]).toMatchObject({
+      workspaceName: 'Main workspace',
+      currentWorkspace: true,
+      lastUsedAt: new Date('2026-12-12'),
+    });
+    expect(res[1]).toMatchObject({
+      workspaceName: 'Other workspace',
+      currentWorkspace: false,
+    });
+    // the same app in two workspaces stays two separate, revocable rows
+    expect(res.every((r) => r.oauthApp.name === 'Claude')).toBe(true);
+    expectNoSecretKeys(res);
+  });
+
+  it('keeps the stored order when no current workspace is given', async () => {
+    const repo: any = {
+      getApprovedApps: jest.fn(async () => [
+        row('a1', 'orgB', 'B', new Date()),
+        row('a2', 'orgA', 'A', new Date()),
+      ]),
+    };
+    const res: any[] = await new OAuthService(repo).getApprovedApps('u1');
+    expect(res.map((r) => r.id)).toEqual(['a1', 'a2']);
+  });
+});

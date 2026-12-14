@@ -51,8 +51,10 @@ export const plainText = (html: string | null | undefined) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+export type ResultMetric = 'views' | 'likes' | 'engagements';
+
 export type CellState =
-  | { kind: 'value'; value: number | null; metric: 'views' | 'likes' | null }
+  | { kind: 'value'; value: number | null; metric: ResultMetric | null }
   | { kind: 'missed' }
   | { kind: 'nodata'; reason: string | null }
   | { kind: 'due'; at: string };
@@ -63,8 +65,26 @@ interface CellRow {
   reason?: string | null;
   views?: number | null;
   likes?: number | null;
-  metric?: 'views' | 'likes' | null;
+  comments?: number | null;
+  shares?: number | null;
+  metric?: ResultMetric | null;
 }
+
+// The number a row is measured on: views, likes, or (Bluesky has no views)
+// likes + replies + reposts.
+export const metricValueOf = (row: {
+  metric?: ResultMetric | null;
+  views?: number | null;
+  likes?: number | null;
+  comments?: number | null;
+  shares?: number | null;
+}): number | null => {
+  if (row.metric === 'likes') return row.likes ?? null;
+  if (row.metric === 'engagements') {
+    return (row.likes ?? 0) + (row.comments ?? 0) + (row.shares ?? 0);
+  }
+  return row.views ?? null;
+};
 
 // One age cell. A row wins; with no row, a window still ahead is "due <date>",
 // one that has passed was never taken (the post pre-dates tracking).
@@ -79,7 +99,7 @@ export const cellState = (
     return {
       kind: 'value',
       metric: row.metric ?? null,
-      value: (row.metric === 'likes' ? row.likes : row.views) ?? null,
+      value: metricValueOf(row),
     };
   }
   if (row?.status === 'MISSED') {

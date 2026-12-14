@@ -14,9 +14,9 @@ export class ThirdPartyManager {
   ) {}
 
   getAllThirdParties(): any[] {
-    // ViralGenHub: HeyGen and Reel.Farm are not configured and AI is off, so hide
-    // them. Override with HIDDEN_THIRD_PARTIES=comma,list (empty string shows all).
-    const hidden = (process.env.HIDDEN_THIRD_PARTIES ?? 'heygen,reelfarm')
+    // ViralGenHub: every tool is shown (users bring their own API key).
+    // Hide some with HIDDEN_THIRD_PARTIES=comma,list.
+    const hidden = (process.env.HIDDEN_THIRD_PARTIES ?? '')
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
@@ -26,6 +26,7 @@ export class ThirdPartyManager {
         identifier: p.identifier,
         title: p.title,
         description: p.description,
+        position: p.position,
         fields: p.fields || [],
       })
     );
