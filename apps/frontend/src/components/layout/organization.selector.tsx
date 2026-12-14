@@ -12,6 +12,8 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import useSWR from 'swr';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import clsx from 'clsx';
+import { createPortal } from 'react-dom';
+import { Z } from '@gitroom/frontend/components/layout/z';
 import { workspaceRoleLabel } from '@gitroom/helpers/utils/workspace.roles';
 
 type Org = {
@@ -46,6 +48,24 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [menuPos, setMenuPos] = useState<React.CSSProperties>({});
+
+  // The menu is portalled to document.body (so no parent stacking context, such
+  // as the calendar toolbar, can draw over it) and placed from the trigger.
+  const placeMenu = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) {
+      return;
+    }
+    const r = trigger.getBoundingClientRect();
+    const rtl = getComputedStyle(trigger).direction === 'rtl';
+    setMenuPos(
+      rtl
+        ? { top: r.bottom + 8, left: Math.max(8, r.left) }
+        : { top: r.bottom + 8, right: Math.max(8, window.innerWidth - r.right) }
+    );
+  }, []);
   const load = useCallback(async () => {
     return await (await fetch('/user/organizations')).json();
   }, []);
@@ -83,7 +103,11 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
       return;
     }
     const onDown = (e: MouseEvent | TouchEvent) => {
-      if (!wrapperRef.current?.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        !wrapperRef.current?.contains(target) &&
+        !menuRef.current?.contains(target)
+      ) {
         setOpen(false);
       }
     };
@@ -96,12 +120,16 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
     document.addEventListener('mousedown', onDown);
     document.addEventListener('touchstart', onDown);
     document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', placeMenu);
+    window.addEventListener('scroll', placeMenu, true);
     return () => {
+      window.removeEventListener('resize', placeMenu);
+      window.removeEventListener('scroll', placeMenu, true);
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('touchstart', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open]);
+  }, [open, placeMenu]);
 
   const onMenuKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') {
@@ -109,7 +137,7 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
     }
     e.preventDefault();
     const items = Array.from(
-      wrapperRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ||
+      menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ||
         []
     );
     if (!items.length) {
@@ -170,7 +198,10 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
           aria-expanded={open}
           aria-label={`Switch workspace, current: ${label}`}
           title="Switch workspace"
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => {
+            placeMenu();
+            setOpen((o) => !o);
+          }}
           className="flex items-center gap-[6px] hover:text-newTextColor cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-newTextColor rounded-[4px]"
         >
           <WorkspaceIcon
@@ -200,12 +231,16 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
             />
           </svg>
         </button>
-        {open && (
+        {open &&
+          typeof document !== 'undefined' &&
+          createPortal(
           <div
+            ref={menuRef}
             role="menu"
             aria-label="Workspaces"
             onKeyDown={onMenuKeyDown}
-            className="absolute top-[100%] end-0 mt-[8px] z-[300] w-max min-w-[200px] max-w-[min(400px,calc(100vw-32px))] bg-third border-tableBorder border rounded-[8px] py-[6px] flex flex-col"
+            style={{ ...menuPos, position: 'fixed', zIndex: Z.menu }}
+            className="w-max min-w-[200px] max-w-[min(400px,calc(100vw-32px))] bg-third border-tableBorder border rounded-[8px] py-[6px] flex flex-col"
           >
             {data.map((org: Org) => {
               const isCurrent = org.id === user?.orgId;
@@ -249,7 +284,8 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
                 </button>
               );
             })}
-          </div>
+          </div>,
+          document.body
         )}
       </div>
       <div className="w-[1px] h-[20px] bg-blockSeparator mobile:hidden" />
