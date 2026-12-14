@@ -117,7 +117,7 @@ export const ThirdPartyComponent = () => {
           {!data?.length ? (
             <div className="flex flex-col gap-[6px]">
               <div className="text-[16px]">
-                {t('third_party_empty_title', 'No Integrations Yet')}
+                {t('third_party_empty_title', 'Connect a tool')}
               </div>
               <div className="text-customColor18">
                 {t(
