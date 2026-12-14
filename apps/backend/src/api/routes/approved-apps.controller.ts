@@ -1,6 +1,7 @@
 import { Controller, Delete, Get, Param } from '@nestjs/common';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
-import { User } from '@prisma/client';
+import { Organization, User } from '@prisma/client';
+import { GetOrgFromRequest } from '@gitroom/nestjs-libraries/user/org.from.request';
 import { ApiTags } from '@nestjs/swagger';
 import { OAuthService } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.service';
 
@@ -10,8 +11,11 @@ export class ApprovedAppsController {
   constructor(private _oauthService: OAuthService) {}
 
   @Get('/')
-  async list(@GetUserFromRequest() user: User) {
-    return this._oauthService.getApprovedApps(user.id);
+  async list(
+    @GetUserFromRequest() user: User,
+    @GetOrgFromRequest() organization: Organization
+  ) {
+    return this._oauthService.getApprovedApps(user.id, organization?.id);
   }
 
   @Delete('/:id')

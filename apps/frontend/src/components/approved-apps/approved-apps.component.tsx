@@ -101,8 +101,24 @@ export const ApprovedAppsComponent: FC = () => {
                       </div>
                     )}
                     <div className="text-customColor18 text-[12px]">
-                      {t('authorized_on', 'Authorized on')}{' '}
-                      {new Date(app.createdAt).toLocaleDateString()}
+                      {t(
+                        'approved_app_connection',
+                        '{{workspace}} · connected {{connected}} · last used {{used}}',
+                        {
+                          workspace:
+                            app.workspaceName ||
+                            t('approved_app_unknown_workspace', 'Unknown workspace'),
+                          connected: new Date(app.createdAt).toLocaleDateString(),
+                          used: new Date(
+                            app.lastUsedAt || app.createdAt
+                          ).toLocaleDateString(),
+                        }
+                      )}
+                      {app.currentWorkspace && (
+                        <span className="ms-[6px] rounded-[4px] bg-fifth px-[6px] py-[1px]">
+                          {t('approved_app_current', 'This workspace')}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>

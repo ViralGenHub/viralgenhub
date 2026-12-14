@@ -678,8 +678,26 @@ export class OAuthService {
     };
   }
 
-  async getApprovedApps(userId: string) {
-    return this._oauthRepository.getApprovedApps(userId);
+  // One row per (app, workspace): the same app connected to two workspaces is
+  // two rows, so each carries its workspace name and last-used date. Rows of
+  // the workspace the user is in come first (newest first inside each group).
+  async getApprovedApps(userId: string, currentOrganizationId?: string) {
+    const rows = await this._oauthRepository.getApprovedApps(userId);
+    const mapped = rows.map(({ organization, updatedAt, ...row }: any) => ({
+      ...row,
+      workspaceName: organization?.name ?? null,
+      lastUsedAt: updatedAt ?? null,
+      currentWorkspace:
+        !!currentOrganizationId && row.organizationId === currentOrganizationId,
+    }));
+    return mapped
+      .map((row, index) => ({ row, index }))
+      .sort(
+        (a, b) =>
+          Number(b.row.currentWorkspace) - Number(a.row.currentWorkspace) ||
+          a.index - b.index
+      )
+      .map(({ row }) => row);
   }
 
   async revokeApp(userId: string, authId: string) {
