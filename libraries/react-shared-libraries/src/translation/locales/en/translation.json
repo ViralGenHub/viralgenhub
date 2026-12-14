@@ -1061,5 +1061,13 @@
   "results_no_data_title": "{{platform}} gave no numbers",
   "results_due_on": "due {{date}}",
   "results_before_tracking": "Published before tracking began",
-  "results_not_measured": "Not measured yet"
+  "results_not_measured": "Not measured yet",
+  "channel_reconnect": "Reconnect",
+  "channels_all": "All channels",
+  "channels_n_of_total": "{{count}} of {{total}} channels",
+  "side_panel": "Side panel",
+  "side_panel_resize": "Resize panel",
+  "side_panel_close": "Close panel",
+  "analytics_tab_channels": "Channels",
+  "analytics_tab_posts": "Posts"
 }

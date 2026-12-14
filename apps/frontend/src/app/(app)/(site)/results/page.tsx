@@ -1,10 +1,7 @@
 export const dynamic = 'force-dynamic';
-import { Metadata } from 'next';
-import { ResultsPage } from '@gitroom/frontend/components/engine/results/results.page';
-export const metadata: Metadata = {
-  title: `${'ViralGenHub'} Results`,
-  description: '',
-};
+import { redirect } from 'next/navigation';
+
+// Results now lives on the Analytics page, "Posts" tab.
 export default async function Index() {
-  return <ResultsPage />;
+  redirect('/analytics?tab=posts');
 }
