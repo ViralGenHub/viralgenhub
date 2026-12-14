@@ -115,7 +115,17 @@ export const ThirdPartyComponent = () => {
       {!isLoading && (
         <div className="bg-sixth border-fifth border rounded-[4px] p-[24px]">
           {!data?.length ? (
-            <div className="text-customColor18">No Integrations Yet</div>
+            <div className="flex flex-col gap-[6px]">
+              <div className="text-[16px]">
+                {t('third_party_empty_title', 'Connect a tool')}
+              </div>
+              <div className="text-customColor18">
+                {t(
+                  'third_party_empty_text',
+                  "Connect tools you already use. You bring your own API key; what they make appears in the post editor's media picker."
+                )}
+              </div>
+            </div>
           ) : (
             <div className="flex flex-col gap-[16px]">
               {data?.map((p: any) => (

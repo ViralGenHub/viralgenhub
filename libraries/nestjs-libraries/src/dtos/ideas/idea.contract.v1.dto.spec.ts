@@ -44,7 +44,7 @@ describe('parseIdeaContracts (idea contract v1)', () => {
   });
 
   it('rejects another contract version with 422 unsupported_contract_version', async () => {
-    expect(await code(good({ contract_version: 2 }))).toMatchObject({
+    expect(await code(good({ contract_version: 3 }))).toMatchObject({
       status: 422,
       code: 'unsupported_contract_version',
     });
@@ -92,5 +92,77 @@ describe('parseIdeaContracts (idea contract v1)', () => {
   it('rejects a bad id and a score above 1', async () => {
     expect(await code(good({ id: 'nope' }))).toMatchObject({ status: 422 });
     expect(await code(good({ score: 1.5 }))).toMatchObject({ status: 422 });
+  });
+});
+
+describe('parseIdeaContracts (contract v1.1)', () => {
+  const sound = {
+    summary: 'Calm voice-over over a slow synth pad',
+    voice: { present: true, style: 'calm', wpm: 140, hook_line: 'Look up.' },
+    music: { present: true, mood: 'awe', tempo: 'slow', genre: 'ambient', build_at_s: 12.5 },
+    sfx: null,
+    balance: 'voice-led',
+    platform_sound: { name: 'Original audio', url: null },
+  };
+  const v11 = (src: Record<string, any> = {}, over: Record<string, any> = {}) => {
+    const g = good({ contract_version: '1.1', sound, ...over });
+    g.source = {
+      ...g.source,
+      thumbnail_url: 'https://i.ytimg.com/vi/abc/hq720.jpg',
+      embed_url: 'https://www.youtube.com/embed/abc',
+      hook: 'Their own title',
+      ...src,
+    };
+    return g;
+  };
+
+  it('still accepts v1 unchanged and numeric 1.1 / 2', async () => {
+    expect(await code(good())).toBeNull();
+    expect(await code(good({ contract_version: 1.1 }))).toBeNull();
+    expect(await code(good({ contract_version: 2 }))).toBeNull();
+  });
+
+  it('accepts v1.1 with sound and the new source fields', async () => {
+    const [c] = await parseIdeaContracts(v11());
+    expect(c.sound?.summary).toBe(sound.summary);
+    expect(c.source.thumbnail_url).toContain('i.ytimg.com');
+    expect(c.source.embed_url).toContain('youtube.com/embed');
+    expect(c.source.hook).toBe('Their own title');
+  });
+
+  it('rejects an embed host that is not allow-listed', async () => {
+    expect(await code(v11({ embed_url: 'https://evil.example.com/embed/1' }))).toMatchObject({
+      status: 422,
+      field: 'source.embed_url',
+    });
+    expect(await code(v11({ embed_url: 'http://www.youtube.com/embed/1' }))).toMatchObject({ status: 422 });
+    expect(await code(v11({ embed_url: 'https://youtube.com.evil.com/embed/1' }))).toMatchObject({ status: 422 });
+  });
+
+  it('accepts each allowed embed host', async () => {
+    for (const u of [
+      'https://www.tiktok.com/embed/v2/123',
+      'https://www.instagram.com/p/abc/embed',
+      'https://www.threads.net/@a/post/b/embed',
+      'https://bsky.app/profile/a/post/b',
+      'https://www.youtube-nocookie.com/embed/abc',
+    ]) {
+      expect(await code(v11({ embed_url: u }))).toBeNull();
+    }
+  });
+
+  it('drops a thumbnail from an untrusted host instead of rejecting', async () => {
+    const [c] = await parseIdeaContracts(v11({ thumbnail_url: 'https://evil.example.com/a.jpg' }));
+    expect(c.source.thumbnail_url).toBeNull();
+    const [d] = await parseIdeaContracts(v11({ thumbnail_url: 'http://i.ytimg.com/a.jpg' }));
+    expect(d.source.thumbnail_url).toBeNull();
+    const [e] = await parseIdeaContracts(v11({ thumbnail_url: 'https://p16-sign.tiktokcdn-us.com/a.jpg' }));
+    expect(e.source.thumbnail_url).toContain('tiktokcdn');
+  });
+
+  it('rejects a bad sound shape and a hook over 200', async () => {
+    expect(await code(v11({}, { sound: { ...sound, summary: 'x'.repeat(91) } }))).toMatchObject({ status: 422 });
+    expect(await code(v11({}, { sound: { ...sound, balance: 'loud' } }))).toMatchObject({ status: 422 });
+    expect(await code(v11({ hook: 'x'.repeat(201) }))).toMatchObject({ status: 422 });
   });
 });

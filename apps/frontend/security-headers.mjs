@@ -40,6 +40,8 @@ export const cspReportOnly = [
     'https://js.stripe.com https://hooks.stripe.com https://checkout.stripe.com',
     'https://challenges.cloudflare.com', // Turnstile widget frame
     'https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com https://www.loom.com',
+    // Ideas page "Play original here" embeds (click-to-load, sandboxed iframe)
+    'https://www.tiktok.com https://www.instagram.com https://www.threads.net https://bsky.app https://embed.bsky.app',
     'https://accounts.google.com https://appleid.apple.com https://www.googletagmanager.com',
   ].join(' '),
   "worker-src 'self' blob:", // Sentry Replay worker

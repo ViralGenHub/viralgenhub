@@ -85,6 +85,29 @@ describe('normaliseMetrics', () => {
   });
 });
 
+describe('normaliseMetrics: Bluesky and Facebook reels', () => {
+  const row = (label: string, total: string) => ({
+    label,
+    percentageChange: 0,
+    data: [{ total, date: 'd' }],
+  });
+  it('Bluesky has no views: the number is total engagements', () => {
+    const r = normaliseMetrics('bluesky', [
+      row('Likes', '10'),
+      row('Reposts', '2'),
+      row('Replies', '3'),
+      row('Quotes', '1'),
+    ]);
+    expect(r.numbers.views).toBeNull();
+    expect(r.metric).toBe('engagements');
+  });
+  it('Facebook reel plays count as views', () => {
+    const r = normaliseMetrics('facebook', [row('Plays', '500'), row('Reactions', '9')]);
+    expect(r.metric).toBe('views');
+    expect(r.numbers.views).toBe(500);
+  });
+});
+
 const makeService = (overrides: any = {}) => {
   const saved: any[] = [];
   const repo: any = {
@@ -114,6 +137,77 @@ const makeService = (overrides: any = {}) => {
   const features = new EngineFeatures();
   return { service: new OutcomesService(repo, posts, features), repo, posts, saved };
 };
+
+describe('OutcomesService.snapshot: stories, reasons, engagements', () => {
+  const storyPost = (provider: string) => ({
+    id: 'p1',
+    organizationId: 'o1',
+    integrationId: 'i1',
+    publishDate: T0,
+    settings: JSON.stringify({ post_type: 'story' }),
+    integration: { providerIdentifier: provider },
+  });
+
+  it('a story is stored with its numbers but no ratio, no win, no baseline lookup', async () => {
+    const { service, saved, repo } = makeService({
+      repo: { getPostForSnapshot: jest.fn().mockResolvedValue(storyPost('instagram')) },
+    });
+    expect(await service.snapshot('p1', 24, at(25))).toBe('ok');
+    expect(saved[0]).toMatchObject({ status: 'OK', ratio: null, ownWin: false, baselineN: null });
+    expect(repo.baselineValues).not.toHaveBeenCalled();
+  });
+
+  it('a Facebook story says so and never calls the platform', async () => {
+    const { service, saved, posts } = makeService({
+      repo: { getPostForSnapshot: jest.fn().mockResolvedValue(storyPost('facebook')) },
+    });
+    expect(await service.snapshot('p1', 24, at(25))).toBe('no_numbers');
+    expect(saved[0].reason).toBe("Facebook doesn't share numbers for stories");
+    expect(posts.fetchPostMetrics).not.toHaveBeenCalled();
+  });
+
+  it('a reason from the provider is stored instead of the generic text', async () => {
+    const { service, saved } = makeService({
+      posts: {
+        fetchPostMetrics: jest.fn().mockResolvedValue({
+          supported: true,
+          missing: false,
+          data: [],
+          reason: 'Facebook needs the read_insights permission: reconnect this Page to see numbers',
+        }),
+      },
+    });
+    expect(await service.snapshot('p1', 24, at(25))).toBe('no_numbers');
+    expect(saved[0].reason).toContain('read_insights');
+  });
+
+  it('Bluesky engagements get a ratio from the engagement baseline', async () => {
+    const { service, saved, repo } = makeService({
+      repo: {
+        getPostForSnapshot: jest.fn().mockResolvedValue({
+          id: 'p1', organizationId: 'o1', integrationId: 'i1', publishDate: T0,
+          settings: null, integration: { providerIdentifier: 'bluesky' },
+        }),
+      },
+      posts: {
+        fetchPostMetrics: jest.fn().mockResolvedValue({
+          supported: true,
+          missing: false,
+          data: [
+            { label: 'Likes', percentageChange: 0, data: [{ total: '20', date: 'd' }] },
+            { label: 'Reposts', percentageChange: 0, data: [{ total: '6', date: 'd' }] },
+            { label: 'Replies', percentageChange: 0, data: [{ total: '4', date: 'd' }] },
+          ],
+        }),
+      },
+    });
+    await service.snapshot('p1', 24, at(25));
+    expect(repo.baselineValues).toHaveBeenCalledWith(
+      expect.objectContaining({ metric: 'engagements' })
+    );
+    expect(saved[0]).toMatchObject({ metric: 'engagements', views: null, ratio: 3 });
+  });
+});
 
 describe('OutcomesService.snapshot', () => {
   it('stores OK with ratio, median and own win', async () => {

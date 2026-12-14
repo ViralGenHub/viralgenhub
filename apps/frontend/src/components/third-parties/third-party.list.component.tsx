@@ -100,6 +100,7 @@ export const ThirdPartyListComponent: FC<{ reload: () => void }> = (props) => {
   const fetch = useFetch();
   const modals = useModals();
   const { reload } = props;
+  const t = useT();
 
   const integrationsList = useCallback(async () => {
     return (await fetch('/third-party/list')).json();
@@ -143,6 +144,11 @@ export const ThirdPartyListComponent: FC<{ reload: () => void }> = (props) => {
           </div>
           <div className="whitespace-pre-wrap text-left text-lg">{p.title}</div>
           <div className="whitespace-pre-wrap text-left">{p.description}</div>
+          <div className="whitespace-pre-wrap text-left text-[12px] opacity-70">
+            {p.position === 'media-library'
+              ? t('third_party_appears_in_library', 'Appears in: media library')
+              : t('third_party_appears_in', 'Appears in: post editor media picker')}
+          </div>
           <div className="w-full flex">
             <Button className="w-full">Add</Button>
           </div>

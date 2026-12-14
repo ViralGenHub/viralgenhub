@@ -1,6 +1,7 @@
 import {
   AnalyticsData,
   AuthTokenDetails,
+  NoPostNumbers,
   PendingCheckResponse,
   PostDetails,
   PostResponse,
@@ -1084,6 +1085,61 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
     );
   }
 
+  // Graph error -> the reason the Results page shows. Anything we cannot
+  // explain stays null and is treated as "no numbers returned".
+  private analyticsErrorReason(error: any): string | null {
+    const code = Number(error?.code);
+    const message = String(error?.message || '');
+    if (code === 10 || code === 200 || /permission|read_insights/i.test(message)) {
+      return 'Facebook needs the read_insights permission: reconnect this Page to see numbers';
+    }
+    if (code === 100 && /nonexisting field/i.test(message)) {
+      return "Facebook doesn't share numbers for stories or this post type";
+    }
+    if (code === 100 && /does not exist|cannot be loaded|unsupported get request/i.test(message)) {
+      return 'Facebook no longer shows this post';
+    }
+    return null;
+  }
+
+  // Plain fetch on purpose (not this.fetch): a Graph error must come back as data
+  // so it can be turned into a reason instead of an ApplicationFailure.
+  private async graph(url: string): Promise<{ data?: any; error?: any; body?: any }> {
+    const body = await (await fetch(url)).json();
+    return { data: body?.data, error: body?.error, body };
+  }
+
+  // Public counts that need no insights permission: reactions, comments, shares
+  // straight off the post (or video) node.
+  private async countsFallback(
+    accessToken: string,
+    nodeId: string,
+    today: string,
+    video: boolean
+  ): Promise<AnalyticsData[]> {
+    const fields = video
+      ? 'likes.summary(true).limit(0),comments.summary(true).limit(0)'
+      : 'reactions.summary(true).limit(0),comments.summary(true).limit(0),shares';
+    const { body, error } = await this.graph(
+      `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${nodeId}?fields=${fields}&access_token=${accessToken}`
+    );
+    if (error || !body) {
+      return [];
+    }
+    const counts: [string, any][] = [
+      ['Reactions', body.reactions?.summary?.total_count ?? body.likes?.summary?.total_count],
+      ['Comments', body.comments?.summary?.total_count],
+      ['Shares', body.shares?.count],
+    ];
+    return counts
+      .filter(([, n]) => typeof n === 'number')
+      .map(([label, n]) => ({
+        label,
+        percentageChange: 0,
+        data: [{ total: String(n), date: today }],
+      }));
+  }
+
   async postAnalytics(
     integrationId: string,
     accessToken: string,
@@ -1096,189 +1152,206 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
     //   - feed post  -> `{pageid}_{postid}` (contains `_`), has an `insights` edge
     //   - reel/video -> bare numeric video id, NO `insights` edge (only `video_insights`)
     //   - story      -> bare story id, no usable insights via this path
-    // There is no separate stored type, so id shape is the discriminator. Calling
-    // `/{videoId}/insights` on a video/story node returns
-    // `(#100) Tried accessing nonexisting field (insights)`, which is what surfaced
-    // in prod as "Error fetching Facebook post analytics: ApplicationFailure". Route
-    // bare ids to the video-only edge instead.
-    if (!postId.includes('_')) {
-      return this.videoPostAnalytics(accessToken, postId, today);
-    }
-
+    // There is no separate stored type, so id shape is the discriminator.
+    const isVideo = !postId.includes('_');
     try {
-      // Fetch post insights from Facebook Graph API.
-      // post_impressions_unique was deprecated by Meta on 2026-06-15; it is replaced
-      // by post_total_media_view_unique (unique media views = reach), available on
-      // Graph API v23.0+. Engagement metrics below are unaffected.
-      const { data } = await (
-        await fetch(
-          `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${postId}/insights?metric=post_total_media_view_unique,post_reactions_by_type_total,post_clicks,post_clicks_by_type&access_token=${accessToken}`
-        )
-      ).json();
+      const insights = isVideo
+        ? await this.videoInsights(accessToken, postId, today)
+        : await this.feedInsights(accessToken, postId, today);
 
-      if (!data || data.length === 0) {
-        return [];
+      if (insights.rows.length) {
+        return insights.rows;
       }
 
-      const result: AnalyticsData[] = [];
-
-      for (const metric of data) {
-        const value = metric.values?.[0]?.value;
-        if (value === undefined) continue;
-
-        let label = '';
-        let total = '';
-
-        switch (metric.name) {
-          case 'post_total_media_view_unique':
-            label = 'Impressions';
-            total = String(value);
-            break;
-          case 'post_clicks':
-            label = 'Clicks';
-            total = String(value);
-            break;
-          case 'post_clicks_by_type':
-            // This returns an object with click types
-            if (typeof value === 'object') {
-              const totalClicks = Object.values(
-                value as Record<string, number>
-              ).reduce((sum: number, v: number) => sum + v, 0);
-              label = 'Clicks by Type';
-              total = String(totalClicks);
-            }
-            break;
-          case 'post_reactions_by_type_total':
-            // This returns an object with reaction types
-            if (typeof value === 'object') {
-              const totalReactions = Object.values(
-                value as Record<string, number>
-              ).reduce((sum: number, v: number) => sum + v, 0);
-              label = 'Reactions';
-              total = String(totalReactions);
-            }
-            break;
-        }
-
-        if (label) {
-          result.push({
-            label,
-            percentageChange: 0,
-            data: [{ total, date: today }],
-          });
-        }
+      // Insights gave nothing: fall back to the plain counts so a post that
+      // has reactions/comments never reads "no data".
+      const counts = await this.countsFallback(accessToken, postId, today, isVideo);
+      if (counts.length) {
+        return counts;
       }
 
-      return result;
+      if (insights.reason) {
+        throw new NoPostNumbers(insights.reason);
+      }
+      return [];
     } catch (err) {
+      if (err instanceof NoPostNumbers) {
+        throw err;
+      }
       console.error('Error fetching Facebook post analytics:', err);
       return [];
     }
   }
 
+  // Feed posts. post_total_media_view_unique replaced the deprecated
+  // post_impressions_unique (Meta, 2026-06-15, Graph v23.0+). Graph rejects the
+  // WHOLE request when any one metric in the list is invalid or no longer
+  // supported, which used to turn into an empty result for the post; so on an
+  // error each metric is asked for on its own and the valid ones are kept.
+  private async feedInsights(
+    accessToken: string,
+    postId: string,
+    today: string
+  ): Promise<{ rows: AnalyticsData[]; reason: string | null }> {
+    const metrics = [
+      'post_total_media_view_unique',
+      'post_reactions_by_type_total',
+      'post_clicks',
+      'post_clicks_by_type',
+    ];
+    const url = (m: string[]) =>
+      `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${postId}/insights?metric=${m.join(
+        ','
+      )}&access_token=${accessToken}`;
+
+    let { data, error } = await this.graph(url(metrics));
+    let reason: string | null = error ? this.analyticsErrorReason(error) : null;
+
+    if (error && !reason) {
+      const collected: any[] = [];
+      for (const m of metrics) {
+        const single = await this.graph(url([m]));
+        if (single.data?.length) {
+          collected.push(...single.data);
+        } else if (single.error && !reason) {
+          reason = this.analyticsErrorReason(single.error);
+        }
+      }
+      data = collected;
+    }
+
+    const rows: AnalyticsData[] = [];
+    for (const metric of data || []) {
+      const value = metric.values?.[0]?.value;
+      if (value === undefined) continue;
+
+      let label = '';
+      let total = '';
+      const sum = (v: any) =>
+        String(
+          Object.values(v as Record<string, number>).reduce(
+            (a: number, b: number) => a + b,
+            0
+          )
+        );
+
+      switch (metric.name) {
+        case 'post_total_media_view_unique':
+          label = 'Impressions';
+          total = String(value);
+          break;
+        case 'post_clicks':
+          label = 'Clicks';
+          total = String(value);
+          break;
+        case 'post_clicks_by_type':
+          if (typeof value === 'object') {
+            label = 'Clicks by Type';
+            total = sum(value);
+          }
+          break;
+        case 'post_reactions_by_type_total':
+          if (typeof value === 'object') {
+            label = 'Reactions';
+            total = sum(value);
+          }
+          break;
+      }
+
+      if (label) {
+        rows.push({
+          label,
+          percentageChange: 0,
+          data: [{ total, date: today }],
+        });
+      }
+    }
+
+    return { rows, reason };
+  }
+
   // Video/reel posts store a bare video id whose node has no `insights` edge; their
-  // analytics live on the `/{videoId}/video_insights` edge instead. Story posts also
-  // store a bare id but have no usable insights here — the video_insights call comes
-  // back with an `error` (or empty data), which we swallow to an empty result so a
-  // single story/video can't break the statistics page.
-  private async videoPostAnalytics(
+  // analytics live on the `/{videoId}/video_insights` edge instead. Story posts
+  // also store a bare id but have no insights here: the call answers with a
+  // `nonexisting field` error, which becomes the "stories" reason.
+  private async videoInsights(
     accessToken: string,
     videoId: string,
     today: string
-  ): Promise<AnalyticsData[]> {
-    try {
-      // Metric names verified against the Graph API v23.0 video_insights docs:
-      //   - total_video_impressions: times the video was shown
-      //   - total_video_views: 3s+ (or full, if shorter) plays
-      //   - total_video_reactions_by_type_total: reactions object, keyed by type
-      // Reels never return the total_video_* metrics (the edge answers with an
-      // empty data array), only the reels ones, so both sets are requested at
-      // once and Graph simply omits the metrics that don't apply:
-      //   - fb_reels_total_plays: plays including replays
-      //   - post_video_likes_by_reaction_type: reactions object, keyed by type
-      //   - post_video_social_actions: comments/shares object, keyed by type
-      // Use plain fetch (not this.fetch) so a `(#100) nonexisting field` / story
-      // response doesn't throw an ApplicationFailure — we want a quiet `[]` instead.
-      const { data, error } = await (
-        await fetch(
-          `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${videoId}/video_insights?metric=total_video_impressions,total_video_views,total_video_reactions_by_type_total,fb_reels_total_plays,post_video_likes_by_reaction_type,post_video_social_actions&access_token=${accessToken}`
-        )
-      ).json();
+  ): Promise<{ rows: AnalyticsData[]; reason: string | null }> {
+    // Metric names verified against the Graph API v23.0 video_insights docs.
+    // Reels never return the total_video_* metrics (empty data), only the reels
+    // ones, so both sets are requested at once and Graph omits what doesn't apply:
+    //   - total_video_impressions / total_video_views (3 s+ plays)
+    //   - fb_reels_total_plays (plays including replays)
+    //   - reactions objects, post_video_social_actions (comments/shares)
+    const { data, error } = await this.graph(
+      `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${videoId}/video_insights?metric=total_video_impressions,total_video_views,total_video_reactions_by_type_total,fb_reels_total_plays,post_video_likes_by_reaction_type,post_video_social_actions&access_token=${accessToken}`
+    );
 
-      // Stories (and videos without this edge) come back with an error / no data —
-      // return an empty result quietly rather than logging a scary error. But a
-      // `nonexisting field (video_insights)` is the only "expected" error here; any
-      // other error (bad metric name, token, permissions) means the fix is silently
-      // returning empty when it shouldn't be, so surface it as a warning (not a throw,
-      // not a scary error) so it's diagnosable without breaking the statistics page.
-      if (error || !data || data.length === 0) {
-        if (error && !/nonexisting field/i.test(error.message || '')) {
-          console.warn('Facebook video_insights returned an error:', {
-            videoId,
-            error,
-          });
-        }
-        return [];
+    let reason: string | null = null;
+    if (error) {
+      reason = this.analyticsErrorReason(error);
+      if (!reason) {
+        console.warn('Facebook video_insights returned an error:', { videoId, error });
       }
-
-      const result: AnalyticsData[] = [];
-
-      for (const metric of data) {
-        const value = metric.values?.[0]?.value;
-        if (value === undefined) continue;
-
-        let label = '';
-        let total = '';
-
-        switch (metric.name) {
-          case 'total_video_impressions':
-            label = 'Impressions';
-            total = String(value);
-            break;
-          case 'total_video_views':
-            label = 'Views';
-            total = String(value);
-            break;
-          case 'fb_reels_total_plays':
-            label = 'Plays';
-            total = String(value);
-            break;
-          case 'total_video_reactions_by_type_total':
-          case 'post_video_likes_by_reaction_type':
-            // This returns an object with reaction types
-            if (typeof value === 'object') {
-              const totalReactions = Object.values(
-                value as Record<string, number>
-              ).reduce((sum: number, v: number) => sum + v, 0);
-              label = 'Reactions';
-              total = String(totalReactions);
-            }
-            break;
-          case 'post_video_social_actions':
-            // This returns an object with action types (comments, shares)
-            if (typeof value === 'object') {
-              const totalActions = Object.values(
-                value as Record<string, number>
-              ).reduce((sum: number, v: number) => sum + v, 0);
-              label = 'Engagement';
-              total = String(totalActions);
-            }
-            break;
-        }
-
-        if (label) {
-          result.push({
-            label,
-            percentageChange: 0,
-            data: [{ total, date: today }],
-          });
-        }
-      }
-
-      return result;
-    } catch (err) {
-      console.error('Error fetching Facebook video post analytics:', err);
-      return [];
+    } else if (!data || data.length === 0) {
+      reason =
+        'Facebook has not produced numbers for this video yet: they can take a day to appear';
     }
+
+    const rows: AnalyticsData[] = [];
+    const sum = (v: any) =>
+      String(
+        Object.values(v as Record<string, number>).reduce(
+          (a: number, b: number) => a + b,
+          0
+        )
+      );
+    for (const metric of data || []) {
+      const value = metric.values?.[0]?.value;
+      if (value === undefined) continue;
+
+      let label = '';
+      let total = '';
+
+      switch (metric.name) {
+        case 'total_video_impressions':
+          label = 'Impressions';
+          total = String(value);
+          break;
+        case 'total_video_views':
+          label = 'Views';
+          total = String(value);
+          break;
+        case 'fb_reels_total_plays':
+          label = 'Plays';
+          total = String(value);
+          break;
+        case 'total_video_reactions_by_type_total':
+        case 'post_video_likes_by_reaction_type':
+          if (typeof value === 'object') {
+            label = 'Reactions';
+            total = sum(value);
+          }
+          break;
+        case 'post_video_social_actions':
+          if (typeof value === 'object') {
+            label = 'Engagement';
+            total = sum(value);
+          }
+          break;
+      }
+
+      if (label) {
+        rows.push({
+          label,
+          percentageChange: 0,
+          data: [{ total, date: today }],
+        });
+      }
+    }
+
+    return { rows, reason };
   }
 }

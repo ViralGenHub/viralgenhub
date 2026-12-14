@@ -68,6 +68,16 @@ export interface IAuthenticator {
   ): Promise<{ id: string; url: string }[]>;
 }
 
+// Thrown by a provider's postAnalytics when it knows why a post has no numbers
+// (a story, a missing permission, ...). The message is the short, user-facing
+// reason the Results page shows instead of a bare "no data".
+export class NoPostNumbers extends Error {
+  constructor(public readonly reason: string) {
+    super(reason);
+    this.name = 'NoPostNumbers';
+  }
+}
+
 export interface AnalyticsData {
   label: string;
   data: Array<{ total: string; date: string }>;

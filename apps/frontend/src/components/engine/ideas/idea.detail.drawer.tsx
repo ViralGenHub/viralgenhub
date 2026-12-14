@@ -1,11 +1,15 @@
 'use client';
 
-import React, { FC } from 'react';
+import React, { FC, useCallback, useState } from 'react';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
   FACTOR_LABELS,
+  balanceText,
   IdeaItem,
   platformName,
+  safeEmbedUrl,
+  safeHttpsUrl,
+  soundSummary,
   whyLines,
 } from '@gitroom/frontend/components/engine/ideas/idea.view';
 import { IdeaOdds } from '@gitroom/frontend/components/engine/ideas/idea.card';
@@ -16,6 +20,159 @@ const DROP_REASONS = [
   ['slow', 'ideas_drop_reason_slow', 'Too slow to make'],
   ['other', 'ideas_drop_reason_other', 'Other'],
 ] as const;
+
+// Nothing from the platform loads until the user clicks: a poster stands in
+// for the official player.
+const OriginalPlayer: FC<{ idea: IdeaItem }> = ({ idea }) => {
+  const t = useT();
+  const [loaded, setLoaded] = useState(false);
+  const load = useCallback(() => setLoaded(true), []);
+  const embed = safeEmbedUrl(idea.sourceEmbedUrl);
+  const thumb = safeHttpsUrl(idea.sourceThumbnailUrl);
+  const platform = platformName(idea.sourcePlatform);
+  if (!embed && !idea.sourceUrl) {
+    return null;
+  }
+  return (
+    <div className="flex flex-col gap-[8px]" data-testid="idea-original">
+      <div className="font-[600]">{t('ideas_original', 'Original')}</div>
+      {!!embed &&
+        (loaded ? (
+          <iframe
+            src={embed}
+            title={idea.topic}
+            sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+            allow="encrypted-media; picture-in-picture"
+            referrerPolicy="strict-origin-when-cross-origin"
+            loading="lazy"
+            className="w-full h-[420px] max-h-[70vh] rounded-[8px] border border-newTableBorder bg-black"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={load}
+            className="relative w-full h-[240px] rounded-[8px] overflow-hidden border border-newTableBorder bg-black/30 flex items-center justify-center"
+          >
+            {!!thumb && (
+              <img
+                src={thumb}
+                alt={idea.topic}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-contain"
+              />
+            )}
+            <span className="relative rounded-[8px] bg-btnPrimary text-white font-[600] px-[16px] py-[8px]">
+              {t('ideas_play_original', 'Play original here')}
+            </span>
+          </button>
+        ))}
+      {!!idea.sourceUrl && (
+        <a
+          href={idea.sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline"
+        >
+          {t('ideas_open_on', 'Open on {{platform}}', { platform })}
+        </a>
+      )}
+    </div>
+  );
+};
+
+const SoundPanel: FC<{ idea: IdeaItem }> = ({ idea }) => {
+  const t = useT();
+  const s = idea.sound;
+  if (!s) {
+    return null;
+  }
+  const lines: string[] = [];
+  const summary = soundSummary(s);
+  if (summary) {
+    lines.push(summary);
+  }
+  if (s.voice) {
+    if (!s.voice.present) {
+      lines.push(t('ideas_sound_voice_none', 'Voice: no voice-over'));
+    } else {
+      const bits = [
+        s.voice.style,
+        s.voice.wpm
+          ? t('ideas_sound_wpm', '{{wpm}} words a minute', { wpm: s.voice.wpm })
+          : null,
+      ].filter(Boolean);
+      lines.push(
+        `${t('ideas_sound_voice', 'Voice')}: ${bits.join(', ') || t('ideas_sound_present', 'yes')}`
+      );
+      if (s.voice.hook_line) {
+        lines.push(
+          t('ideas_sound_opening_line', 'Opening line: {{line}}', {
+            line: `\u201C${s.voice.hook_line}\u201D`,
+          })
+        );
+      }
+    }
+  }
+  if (s.music) {
+    if (!s.music.present) {
+      lines.push(t('ideas_sound_music_none', 'Music: none'));
+    } else {
+      const bits = [
+        s.music.mood,
+        s.music.genre,
+        s.music.tempo
+          ? t('ideas_sound_tempo', '{{tempo}} tempo', { tempo: s.music.tempo })
+          : null,
+        s.music.build_at_s !== null && s.music.build_at_s !== undefined
+          ? t('ideas_sound_build', 'builds at {{s}}s', { s: s.music.build_at_s })
+          : null,
+      ].filter(Boolean);
+      lines.push(
+        `${t('ideas_sound_music', 'Music')}: ${bits.join(', ') || t('ideas_sound_present', 'yes')}`
+      );
+    }
+  }
+  if (s.sfx) {
+    lines.push(`${t('ideas_sound_sfx', 'Sound effects')}: ${s.sfx}`);
+  }
+  const bal = balanceText(s.balance);
+  if (bal) {
+    lines.push(t(bal[0], bal[1]));
+  }
+  if (s.platform_sound?.name) {
+    lines.push(
+      `${t('ideas_sound_platform', 'Platform sound')}: ${s.platform_sound.name}`
+    );
+  }
+  const psUrl = safeHttpsUrl(s.platform_sound?.url);
+  return (
+    <div className="flex flex-col gap-[4px]" data-testid="idea-sound">
+      <div className="font-[600]">{t('ideas_sound', 'Sound')}</div>
+      <ul className="flex flex-col gap-[2px] text-textItemBlur">
+        {lines.map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
+      {!!psUrl && (
+        <a
+          href={psUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline"
+        >
+          {t('ideas_sound_platform_open', 'Open the platform sound')}
+        </a>
+      )}
+      <div className="text-textItemBlur italic">
+        {t(
+          'ideas_sound_note',
+          'Use our own voice and music \u2014 this is for reference.'
+        )}
+      </div>
+    </div>
+  );
+};
 
 // Factors, odds, source and actions for one idea. Shown inside the shared
 // modal, so it is a full-width sheet on a phone.
@@ -30,7 +187,25 @@ export const IdeaDetail: FC<{
   const sourceName = idea.sourceChannel || platformName(idea.sourcePlatform);
   return (
     <div className="flex flex-col gap-[16px] text-[14px]">
-      {!!idea.claim && <div className="text-textItemBlur">{idea.claim}</div>}
+      <OriginalPlayer idea={idea} />
+      <SoundPanel idea={idea} />
+
+      {!!idea.claim && (
+        <div>
+          <div className="font-[600] pb-[4px]">
+            {t('ideas_our_angle', 'Our angle')}
+          </div>
+          <div>{idea.claim}</div>
+        </div>
+      )}
+      {!!idea.sourceHook && (
+        <div className="text-textItemBlur text-[13px]">
+          <span className="font-[600]">
+            {t('ideas_their_caption', 'Their caption')}:
+          </span>{' '}
+          {idea.sourceHook}
+        </div>
+      )}
 
       <div>
         <div className="font-[600] pb-[4px]">

@@ -1,3 +1,5 @@
+import { platformName } from '../../launches/platform.name';
+
 // Pure display rules for an idea card (no React), kept apart so they can be
 // tested. Honest-claims rules: odds always carry n, thin history shows no
 // percentage, a missing number shows a reason and never 0.
@@ -38,39 +40,88 @@ export type IdeaItem = {
   } | null;
   feedback: string | null;
   draftGroup: string | null;
+  // contract v1.1, all optional (older rows have none)
+  sound?: IdeaSound | null;
+  sourceThumbnailUrl?: string | null;
+  sourceEmbedUrl?: string | null;
+  sourceHook?: string | null;
 };
+
+export type IdeaSound = {
+  summary?: string;
+  voice?: {
+    present: boolean;
+    style?: string | null;
+    wpm?: number | null;
+    hook_line?: string | null;
+  } | null;
+  music?: {
+    present: boolean;
+    mood?: string | null;
+    tempo?: 'slow' | 'mid' | 'fast' | null;
+    genre?: string | null;
+    build_at_s?: number | null;
+  } | null;
+  sfx?: string | null;
+  balance?: 'voice-led' | 'music-led' | 'even' | 'silent' | null;
+  platform_sound?: { name: string; url?: string | null } | null;
+};
+
+// The player is only ever framed from these hosts (the backend checks the same
+// list on ingest; this is the second lock before an iframe is rendered).
+const EMBED_HOSTS = [
+  'youtube.com',
+  'www.youtube-nocookie.com',
+  'tiktok.com',
+  'instagram.com',
+  'threads.net',
+  'bsky.app',
+];
+
+export const safeEmbedUrl = (u: string | null | undefined): string | null => {
+  if (!u) {
+    return null;
+  }
+  try {
+    const url = new URL(u);
+    const h = url.hostname.toLowerCase();
+    return url.protocol === 'https:' &&
+      EMBED_HOSTS.some((d) => h === d || h.endsWith(`.${d}`))
+      ? url.toString()
+      : null;
+  } catch (err) {
+    return null;
+  }
+};
+
+export const safeHttpsUrl = (u: string | null | undefined): string | null => {
+  if (!u) {
+    return null;
+  }
+  try {
+    return new URL(u).protocol === 'https:' ? u : null;
+  } catch (err) {
+    return null;
+  }
+};
+
+const BALANCE_TEXT: Record<string, [string, string]> = {
+  'voice-led': ['ideas_sound_balance_voice', 'The voice leads, music sits underneath'],
+  'music-led': ['ideas_sound_balance_music', 'The music leads, little or no talking'],
+  even: ['ideas_sound_balance_even', 'Voice and music share the space evenly'],
+  silent: ['ideas_sound_balance_silent', 'No sound to speak of'],
+};
+export const balanceText = (b: string | null | undefined) =>
+  (b && BALANCE_TEXT[b]) || null;
+
+export const soundSummary = (s: IdeaSound | null | undefined) =>
+  (s?.summary || '').trim();
 
 // below this many past cases we show no percentage
 export const MIN_ODDS_N = 5;
 
-const PLATFORM_NAMES: Record<string, string> = {
-  youtube: 'YouTube',
-  tiktok: 'TikTok',
-  instagram: 'Instagram',
-  facebook: 'Facebook',
-  threads: 'Threads',
-  x: 'X',
-  bluesky: 'Bluesky',
-  linkedin: 'LinkedIn',
-  'linkedin-page': 'LinkedIn Page',
-  pinterest: 'Pinterest',
-  mastodon: 'Mastodon',
-  'instagram-standalone': 'Instagram',
-  'tiktok-business': 'TikTok Business',
-  telegram: 'Telegram',
-  discord: 'Discord',
-  slack: 'Slack',
-  reddit: 'Reddit',
-  tumblr: 'Tumblr',
-  lemmy: 'Lemmy',
-  gmb: 'Google Business',
-  wordpress: 'WordPress',
-  devto: 'Dev.to',
-};
-
-export const platformName = (p: string) =>
-  PLATFORM_NAMES[(p || '').toLowerCase()] ||
-  (p ? p.charAt(0).toUpperCase() + p.slice(1) : '');
+// kept here so existing imports keep working
+export { platformName };
 
 export const oddsView = (t: IdeaTarget) => {
   const thin = t.transferProb === null || t.transferProb === undefined || t.n < MIN_ODDS_N;

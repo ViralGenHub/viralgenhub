@@ -25,6 +25,42 @@ const LABELS: Record<string, Partial<Record<NumberKey, string[]>>> = {
     saves: ['Saves', 'Bookmarks'],
     reach: ['Reach', 'Unique Impressions'],
   },
+  // Facebook reels report "Plays" (their view count) and "Engagement"
+  // (comments + shares on videos).
+  facebook: {
+    views: ['Views', 'Impressions', 'Plays'],
+  },
+  // Bluesky has no view count at all
+  bluesky: {
+    views: [],
+    comments: ['Replies'],
+    shares: ['Reposts'],
+  },
+};
+
+// Platforms with no view count: the ratio uses total engagements (likes +
+// replies + reposts) and the UI labels the number "Engagements".
+export const ENGAGEMENT_ONLY = ['bluesky'];
+
+export type OutcomeMetric = 'views' | 'likes' | 'engagements';
+
+export const engagementsOf = (n: {
+  likes?: number | null;
+  comments?: number | null;
+  shares?: number | null;
+}) =>
+  (n.likes ?? 0) + (n.comments ?? 0) + (n.shares ?? 0);
+
+// Post settings are stored as a JSON string; stories carry post_type 'story'.
+export const isStorySettings = (settings: string | null | undefined) => {
+  if (!settings) {
+    return false;
+  }
+  try {
+    return JSON.parse(settings)?.post_type === 'story';
+  } catch {
+    return false;
+  }
 };
 
 // Providers that cannot give per-post numbers, with the reason shown in the UI.
@@ -78,7 +114,15 @@ export const normaliseMetrics = (
     }
   }
   // the number the ratio uses: views when the platform gives them, else likes
-  const metric: 'views' | 'likes' | null =
-    out.views !== null ? 'views' : out.likes !== null ? 'likes' : null;
+  const hasEngagement =
+    out.likes !== null || out.comments !== null || out.shares !== null;
+  const metric: OutcomeMetric | null =
+    out.views !== null
+      ? 'views'
+      : ENGAGEMENT_ONLY.includes(providerIdentifier) && hasEngagement
+        ? 'engagements'
+        : out.likes !== null
+          ? 'likes'
+          : null;
   return { numbers: out, metrics, metric };
 };

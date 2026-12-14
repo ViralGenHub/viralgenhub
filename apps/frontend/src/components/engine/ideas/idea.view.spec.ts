@@ -9,6 +9,9 @@ import {
   scoreText,
   whyLines,
   remainingText,
+  safeEmbedUrl,
+  safeHttpsUrl,
+  balanceText,
 } from './idea.view';
 
 const NOW = new Date('2026-12-12T12:00:00Z');
@@ -88,5 +91,25 @@ describe('idea card consistency rules', () => {
     const why = ['Beat its channel median 3x', 'Fits your niche'];
     expect(whyLines({ why, sourceOutlier: 2 })).toEqual(['Fits your niche']);
     expect(whyLines({ why, sourceOutlier: null })).toEqual(why);
+  });
+});
+
+describe('idea v1.1 display helpers', () => {
+  it('only frames https embeds from the allow-listed hosts', () => {
+    expect(safeEmbedUrl('https://www.youtube.com/embed/abc')).toContain('youtube.com/embed');
+    expect(safeEmbedUrl('https://www.tiktok.com/embed/v2/1')).not.toBeNull();
+    expect(safeEmbedUrl('https://evil.example.com/embed/1')).toBeNull();
+    expect(safeEmbedUrl('https://youtube.com.evil.com/x')).toBeNull();
+    expect(safeEmbedUrl('http://www.youtube.com/embed/abc')).toBeNull();
+    expect(safeEmbedUrl('javascript:alert(1)')).toBeNull();
+    expect(safeEmbedUrl(null)).toBeNull();
+  });
+  it('safeHttpsUrl rejects non-https', () => {
+    expect(safeHttpsUrl('https://i.ytimg.com/a.jpg')).not.toBeNull();
+    expect(safeHttpsUrl('http://i.ytimg.com/a.jpg')).toBeNull();
+  });
+  it('balanceText maps known balances and ignores unknown', () => {
+    expect(balanceText('voice-led')?.[1]).toMatch(/voice leads/);
+    expect(balanceText('loud')).toBeNull();
   });
 });

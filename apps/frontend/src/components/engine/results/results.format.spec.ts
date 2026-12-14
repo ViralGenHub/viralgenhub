@@ -54,4 +54,14 @@ describe('results cells', () => {
     const recent = [1, 24, 72, 168].map((a) => cellState('2026-12-09T10:00:00', [], a, now));
     expect(allMissed(recent)).toBe(false);
   });
+  it('Bluesky rows are measured on engagements (likes + replies + reposts)', () => {
+    const out: any[] = [
+      { ageHours: 24, status: 'OK', metric: 'engagements', views: null, likes: 10, comments: 3, shares: 2 },
+    ];
+    expect(cellState('2026-12-09T10:00:00', out, 24, now)).toEqual({
+      kind: 'value',
+      metric: 'engagements',
+      value: 15,
+    });
+  });
 });

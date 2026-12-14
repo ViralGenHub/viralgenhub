@@ -4,6 +4,8 @@ import { OutcomesRepository } from '@gitroom/nestjs-libraries/database/prisma/ou
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { EngineFeatures } from '@gitroom/nestjs-libraries/services/engine.features';
 import {
+  engagementsOf,
+  isStorySettings,
   noNumbersReason,
   normaliseMetrics,
   OUTCOME_AGES,
@@ -83,9 +85,21 @@ export const isAllZero = (n: Record<string, number | null>) => {
 };
 
 const metricValue = (
-  row: { views: number | null; likes: number | null },
+  row: {
+    views: number | null;
+    likes: number | null;
+    comments: number | null;
+    shares: number | null;
+  },
   metric: string | null
-) => (metric === 'views' ? row.views : metric === 'likes' ? row.likes : null);
+) =>
+  metric === 'views'
+    ? row.views
+    : metric === 'likes'
+      ? row.likes
+      : metric === 'engagements'
+        ? engagementsOf(row)
+        : null;
 
 @Injectable()
 export class OutcomesService {
@@ -145,6 +159,7 @@ export class OutcomesService {
     if (existing && existing.status !== 'ERROR') {
       return 'skipped';
     }
+    const isStory = isStorySettings(post.settings);
     const base = {
       organizationId: post.organizationId,
       postId,
@@ -167,6 +182,15 @@ export class OutcomesService {
     }
     if ((this._backoff.get(post.integrationId) || 0) > now.getTime()) {
       return 'backoff';
+    }
+
+    if (isStory && post.integration.providerIdentifier === 'facebook') {
+      await this._outcomesRepository.save({
+        ...base,
+        status: 'NO_NUMBERS',
+        reason: "Facebook doesn't share numbers for stories",
+      });
+      return 'no_numbers';
     }
 
     let fetched;
@@ -198,6 +222,9 @@ export class OutcomesService {
     if (!fetched.supported) {
       return noNumbers(noNumbersReason(base.providerIdentifier, false));
     }
+    if (fetched.reason) {
+      return noNumbers(fetched.reason);
+    }
     const { numbers, metrics, metric } = normaliseMetrics(
       base.providerIdentifier,
       fetched.data
@@ -212,6 +239,24 @@ export class OutcomesService {
       return noNumbers(
         'The platform reported zero for every number, so it is not counted'
       );
+    }
+
+    // Stories vanish after 24 h and have no lasting views: they are shown with
+    // their own numbers but never compared, and never feed anyone's baseline.
+    if (isStory) {
+      await this._outcomesRepository.save({
+        ...base,
+        status: 'OK',
+        reason: null,
+        ...numbers,
+        metrics,
+        metric,
+        baselineMedian: null,
+        baselineN: null,
+        ratio: null,
+        ownWin: false,
+      });
+      return 'ok';
     }
 
     const others = await this._outcomesRepository.baselineValues({
@@ -240,6 +285,7 @@ export class OutcomesService {
 
   private present(post: any) {
     const rows: any[] = post.outcomes || [];
+    const isStory = isStorySettings(post.settings);
     // One basis for the comparison and the badge: the row that met the own-win
     // rule (3x or more at 24 h or 72 h, best ratio first), else 24 h, else
     // 72 h, else 7 d. The badge shows only when that same row meets the rule.
@@ -258,18 +304,24 @@ export class OutcomesService {
       publishDate: post.publishDate,
       releaseURL: post.releaseURL,
       channel: post.integration,
+      isStory,
+      // TikTok posts sent to the TikTok inbox are finished in the TikTok app,
+      // so they never get a post id here and no numbers can be read
+      postedOutside:
+        post.releaseId === 'missing' &&
+        String(post.integration?.providerIdentifier || '').startsWith('tiktok'),
       outcomes: rows,
-      comparison: shown
+      comparison: shown && !isStory
         ? {
             ageHours: shown.ageHours,
             metric: shown.metric,
             ratio: shown.ratio,
-            value: shown.metric === 'likes' ? shown.likes : shown.views,
+            value: metricValue(shown, shown.metric),
             baselineMedian: shown.baselineMedian,
             baselineN: shown.baselineN,
           }
         : null,
-      ownWin: !!winRow,
+      ownWin: !isStory && !!winRow,
     };
   }
 
@@ -319,7 +371,7 @@ export class OutcomesService {
         channel: post.integration,
         ageHours: row.ageHours,
         metric: row.metric,
-        value: row.metric === 'likes' ? row.likes : row.views,
+        value: metricValue(row, row.metric),
         ratio: row.ratio,
         baselineN: row.baselineN,
       });

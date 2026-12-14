@@ -27,7 +27,9 @@ export const OwnWinCard: FC<{ win: ResultWin }> = ({ win }) => {
             unit:
               win.metric === 'likes'
                 ? t('results_unit_likes', 'likes')
-                : t('results_unit_views', 'views'),
+                : win.metric === 'engagements'
+                  ? t('results_unit_engagements', 'engagements')
+                  : t('results_unit_views', 'views'),
             x: win.ratio,
             platform: platformName(win.channel.providerIdentifier),
             n: win.baselineN,

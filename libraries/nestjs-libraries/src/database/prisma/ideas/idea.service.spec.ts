@@ -295,6 +295,53 @@ describe('IdeaService.approve', () => {
   });
 });
 
+describe('IdeaService v1.1 and starter text', () => {
+  it('stores sound and the new source fields; v1 leaves them empty', async () => {
+    const { repo, service } = make();
+    await service.upsertContract(
+      'orgA',
+      contract({
+        contract_version: '1.1',
+        sound: { summary: 'Calm voice' },
+        source: {
+          ...contract().source,
+          thumbnail_url: 'https://i.ytimg.com/vi/a/b.jpg',
+          embed_url: 'https://www.youtube.com/embed/a',
+          hook: 'Their title',
+        },
+      })
+    );
+    expect(repo.ideas[0]).toMatchObject({
+      contractVersion: 2,
+      sound: { summary: 'Calm voice' },
+      sourceThumbnailUrl: 'https://i.ytimg.com/vi/a/b.jpg',
+      sourceEmbedUrl: 'https://www.youtube.com/embed/a',
+      sourceHook: 'Their title',
+    });
+    await service.upsertContract('orgA', contract({ id: 'oe_example_youtube_0123456788' }));
+    expect(repo.ideas[1].sourceEmbedUrl).toBeNull();
+    expect(repo.ideas[1].sourceHook).toBeNull();
+  });
+
+  it('approve never puts the source hook in the draft: claim equal to hook gets a neutral starter', async () => {
+    const { repo, service, createPost } = make();
+    seedIdea(repo, { claim: 'Their  Own title', sourceHook: 'their own title' });
+    await service.approve('orgA', { id: 'u1' }, 'i1', {});
+    const content = createPost.mock.calls[0][1].posts[0].value[0].content;
+    expect(content).toContain('Write our angle on: Example topic');
+    expect(content.toLowerCase()).not.toContain('their own title');
+  });
+
+  it('approve still uses our own claim when it differs from the hook', async () => {
+    const { repo, service, createPost } = make();
+    seedIdea(repo, { sourceHook: 'Their title' });
+    await service.approve('orgA', { id: 'u1' }, 'i1', {});
+    const content = createPost.mock.calls[0][1].posts[0].value[0].content;
+    expect(content).toContain('Example claim');
+    expect(content).not.toContain('Their title');
+  });
+});
+
 describe('IdeaService.upsertContract', () => {
   it('is idempotent: the same payload twice leaves one row', async () => {
     const { repo, service } = make();

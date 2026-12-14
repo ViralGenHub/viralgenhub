@@ -137,6 +137,13 @@ module.exports = {
         marqueeUp: 'marquee-up 100s linear infinite',
         marqueeDown: 'marquee-down 100s linear infinite',
       },
+      // single z-index scale, mirrored in src/components/layout/z.ts
+      zIndex: {
+        toolbar: '500',
+        menu: '1000',
+        modal: '1100',
+        toast: '1200',
+      },
       boxShadow: {
         yellow: '0 0 60px 20px #6b6237',
         yellowToast: '0px 0px 50px rgba(252, 186, 3, 0.3)',
