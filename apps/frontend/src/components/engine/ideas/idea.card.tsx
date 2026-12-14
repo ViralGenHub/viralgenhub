@@ -11,7 +11,9 @@ import {
   outlierX,
   platformName,
   remainingText,
+  safeHttpsUrl,
   scoreText,
+  soundSummary,
   whyLines,
 } from '@gitroom/frontend/components/engine/ideas/idea.view';
 
@@ -67,6 +69,8 @@ export const IdeaCard: FC<{
   const expired = expiry.kind === 'expired';
   const canApprove = idea.status === 'NEW' || idea.status === 'APPROVED';
   const toggleDrop = useCallback(() => setDropOpen((v) => !v), []);
+  const thumb = safeHttpsUrl(idea.sourceThumbnailUrl);
+  const sound = soundSummary(idea.sound);
 
   return (
     <div
@@ -76,6 +80,25 @@ export const IdeaCard: FC<{
       )}
       data-testid="idea-card"
     >
+      {!!thumb && (
+        <button
+          type="button"
+          onClick={() => onOpen(idea)}
+          className="relative block w-full max-h-[200px] overflow-hidden rounded-[8px] bg-black/20"
+          data-testid="idea-thumbnail"
+        >
+          <img
+            src={thumb}
+            alt={idea.topic}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            className="w-full max-h-[200px] object-contain"
+          />
+          <span className="absolute start-[6px] top-[6px] rounded-[6px] bg-black/70 text-white text-[11px] px-[6px] py-[2px]">
+            {platformName(idea.sourcePlatform)}
+          </span>
+        </button>
+      )}
       <button
         type="button"
         onClick={() => onOpen(idea)}
@@ -88,6 +111,11 @@ export const IdeaCard: FC<{
           {'\u201C'}
           {idea.claim}
           {'\u201D'}
+        </div>
+      )}
+      {!!sound && (
+        <div className="text-textItemBlur" data-testid="idea-sound-line">
+          {t('ideas_sound_line', 'Sound: {{summary}}', { summary: sound })}
         </div>
       )}
 

@@ -2052,6 +2052,10 @@ model Idea {
   formatClass       String
   blueprintRef      String?
   provenance        Json
+  sound             Json?
+  sourceThumbnailUrl String?
+  sourceEmbedUrl    String?
+  sourceHook        String?
   feedback          String?
   dropReason        String?
   approvedByType    String?

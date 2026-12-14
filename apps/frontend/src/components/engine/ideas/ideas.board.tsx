@@ -2,7 +2,6 @@
 
 import React, { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
-import Link from 'next/link';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useToaster } from '@gitroom/react/toaster/toaster';
@@ -282,17 +281,26 @@ export const IdeasBoard: FC = () => {
 
   const noIdeasAtAll = !data?.ideas?.length && !customer && !platform;
   if (noIdeasAtAll) {
+    const isStaff =
+      !!(user as any)?.admin ||
+      (user as any)?.role === 'ADMIN' ||
+      (user as any)?.role === 'SUPERADMIN';
     return (
-      <div className="flex flex-col gap-[8px] text-[14px]">
+      <div className="flex flex-col gap-[8px] text-[14px] max-w-[640px]">
         <div>
           {t(
-            'ideas_empty',
-            'No ideas yet. Ideas appear here when the engine finds a post in your niche that beat its own channel.'
+            'ideas_empty_v2',
+            'Ideas arrive here from the idea engine, which watches other creators in this brand\'s niche and sends the videos that beat their usual numbers. It is switched on per workspace.'
           )}
         </div>
-        <Link href="/settings?tab=agents" className="underline">
-          {t('ideas_empty_link', 'Set up the engine in Settings > API & MCP')}
-        </Link>
+        {isStaff && (
+          <div className="text-textItemBlur">
+            {t(
+              'ideas_empty_staff',
+              'Ask your ViralGenHub contact to switch it on for this workspace'
+            )}
+          </div>
+        )}
       </div>
     );
   }
