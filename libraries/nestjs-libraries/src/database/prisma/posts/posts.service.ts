@@ -61,7 +61,10 @@ import {
   organizationId,
   postId as postIdSearchParam,
 } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
-import { AnalyticsData } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
+import {
+  AnalyticsData,
+  NoPostNumbers,
+} from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { RefreshToken } from '@gitroom/nestjs-libraries/integrations/social.abstract';
@@ -409,6 +412,13 @@ export class PostsService {
       if (e instanceof RefreshToken && !forceRefresh) {
         return this.checkPostAnalytics(orgId, postId, date, true, throwErrors);
       }
+      if (e instanceof NoPostNumbers) {
+        // a known, explainable "no numbers", not a failure worth logging
+        if (throwErrors) {
+          throw e;
+        }
+        return [];
+      }
       console.log(e);
       if (throwErrors) {
         throw e;
@@ -421,7 +431,16 @@ export class PostsService {
   // One normalised numbers snapshot of a published post for the Results
   // outcomes. Goes through the same provider path (and token-refresh retry) as
   // checkPostAnalytics; provider failures throw so the caller can record ERROR.
-  async fetchPostMetrics(orgId: string, postId: string) {
+  async fetchPostMetrics(
+    orgId: string,
+    postId: string
+  ): Promise<{
+    supported: boolean;
+    missing: boolean;
+    data: AnalyticsData[];
+    // set when the provider knows why there are no numbers
+    reason?: string;
+  }> {
     const post = await this._postRepository.getPostById(postId, orgId);
     if (!post || !post.releaseId) {
       return { supported: false as const, missing: true, data: [] as AnalyticsData[] };
@@ -432,7 +451,20 @@ export class PostsService {
     if (!provider?.postAnalytics) {
       return { supported: false as const, missing: false, data: [] as AnalyticsData[] };
     }
-    const data = await this.checkPostAnalytics(orgId, postId, 7, false, true);
+    let data: AnalyticsData[] | { missing: true };
+    try {
+      data = await this.checkPostAnalytics(orgId, postId, 7, false, true);
+    } catch (e) {
+      if (e instanceof NoPostNumbers) {
+        return {
+          supported: true as const,
+          missing: false,
+          data: [] as AnalyticsData[],
+          reason: e.reason,
+        };
+      }
+      throw e;
+    }
     if (!Array.isArray(data)) {
       return { supported: true as const, missing: true, data: [] as AnalyticsData[] };
     }

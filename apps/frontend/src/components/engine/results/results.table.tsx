@@ -29,11 +29,16 @@ const Cell: FC<{ post: ResultPost; state: CellState }> = ({ post, state }) => {
     const unit =
       state.metric === 'likes'
         ? t('results_unit_likes', 'likes')
-        : t('results_unit_views', 'views');
+        : state.metric === 'engagements'
+          ? t('results_unit_engagements_full', 'Engagements (likes, replies, reposts)')
+          : t('results_unit_views', 'views');
     return (
       <span title={unit}>
         {state.value === null ? '-' : compact(state.value)}
         {state.metric === 'likes' ? ' l' : ''}
+        {state.metric === 'engagements'
+          ? ` ${t('results_unit_engagements_short', 'eng.')}`
+          : ''}
       </span>
     );
   }
@@ -53,11 +58,20 @@ const Cell: FC<{ post: ResultPost; state: CellState }> = ({ post, state }) => {
     return (
       <span
         className="text-textColor/70"
-        title={t('results_no_data_title', '{{platform}} gave no numbers', {
-          platform,
-        })}
+        title={
+          state.reason ||
+          t('results_no_data_title', '{{platform}} gave no numbers', {
+            platform,
+          })
+        }
       >
-        {t('results_no_data', 'no data')}
+        {state.reason ? (
+          <span className="line-clamp-3 max-w-[180px] text-[12px]">
+            {state.reason}
+          </span>
+        ) : (
+          t('results_no_data', 'no data')
+        )}
       </span>
     );
   }
@@ -71,6 +85,16 @@ const Cell: FC<{ post: ResultPost; state: CellState }> = ({ post, state }) => {
 const Comparison: FC<{ post: ResultPost }> = ({ post }) => {
   const t = useT();
   const c = post.comparison;
+  if (post.isStory) {
+    return (
+      <span className="text-textColor/70">
+        {t(
+          'results_story_not_compared',
+          'Stories are not compared (no lasting views)'
+        )}
+      </span>
+    );
+  }
   if (!c) {
     return (
       <span className="text-textColor/70">
@@ -110,6 +134,34 @@ const Comparison: FC<{ post: ResultPost }> = ({ post }) => {
 const statesFor = (post: ResultPost) =>
   AGES.map((age) => cellState(post.publishDate, post.outcomes, age));
 
+// Why a whole row has no numbers, or null when the cells speak for themselves.
+const rowReason = (
+  post: ResultPost,
+  states: CellState[],
+  t: (key: string, fallback: string) => string
+) =>
+  post.postedOutside
+    ? t(
+        'results_posted_outside',
+        'Posted outside ViralGenHub — numbers not available'
+      )
+    : allMissed(states)
+      ? t('results_before_tracking', 'Published before tracking began')
+      : null;
+
+// Stories have no text: "Story · 9 Dec" instead of an empty cell.
+const postLabel = (
+  post: ResultPost,
+  t: (key: string, fallback: string) => string
+) => {
+  const text = plainText(post.content);
+  if (!post.isStory) {
+    return text;
+  }
+  const label = `${t('results_story', 'Story')} · ${shortDate(post.publishDate)}`;
+  return text ? `${label} · ${text}` : label;
+};
+
 export const ResultsTable: FC<{ posts: ResultPost[] }> = ({ posts }) => {
   const t = useT();
   const headerClass = 'text-start font-[500] py-[8px] pe-[16px]';
@@ -133,13 +185,11 @@ export const ResultsTable: FC<{ posts: ResultPost[] }> = ({ posts }) => {
         <tbody>
           {posts.map((post) => {
             const states = statesFor(post);
-            const reason = allMissed(states)
-              ? t('results_before_tracking', 'Published before tracking began')
-              : null;
+            const reason = rowReason(post, states, t);
             return (
               <tr key={post.postId} className="border-t border-newTableBorder">
                 <td className="max-w-[260px] truncate py-[10px] pe-[16px]">
-                  {plainText(post.content)}
+                  {postLabel(post, t)}
                 </td>
                 <td className="pe-[16px]">
                   <div className="flex items-center gap-[6px]">
@@ -185,9 +235,7 @@ export const ResultsTable: FC<{ posts: ResultPost[] }> = ({ posts }) => {
       <div className="flex flex-col gap-[12px] md:hidden">
         {posts.map((post) => {
           const states = statesFor(post);
-          const reason = allMissed(states)
-            ? t('results_before_tracking', 'Published before tracking began')
-            : null;
+          const reason = rowReason(post, states, t);
           return (
             <div
               key={post.postId}
@@ -198,7 +246,7 @@ export const ResultsTable: FC<{ posts: ResultPost[] }> = ({ posts }) => {
                   identifier={post.channel.providerIdentifier}
                   size={20}
                 />
-                <div className="line-clamp-2 text-[14px]">{plainText(post.content)}</div>
+                <div className="line-clamp-2 text-[14px]">{postLabel(post, t)}</div>
               </div>
               {reason ? (
                 <div className="text-[13px] text-textColor/70">{reason}</div>

@@ -10,7 +10,9 @@ export interface OutcomeCell {
   reason: string | null;
   views: number | null;
   likes: number | null;
-  metric: 'views' | 'likes' | null;
+  comments: number | null;
+  shares: number | null;
+  metric: 'views' | 'likes' | 'engagements' | null;
   ratio: number | null;
   baselineN: number | null;
   ownWin: boolean;
@@ -31,9 +33,13 @@ export interface ResultPost {
   releaseURL: string | null;
   channel: ResultChannel;
   outcomes: OutcomeCell[];
+  // Instagram/Facebook stories: no lasting views, never compared
+  isStory?: boolean;
+  // TikTok posts finished in the TikTok app: no numbers can be read
+  postedOutside?: boolean;
   comparison: {
     ageHours: number;
-    metric: 'views' | 'likes' | null;
+    metric: 'views' | 'likes' | 'engagements' | null;
     ratio: number | null;
     value: number | null;
     baselineMedian: number | null;
@@ -47,7 +53,7 @@ export interface ResultWin {
   content: string;
   channel: ResultChannel;
   ageHours: number;
-  metric: 'views' | 'likes' | null;
+  metric: 'views' | 'likes' | 'engagements' | null;
   value: number | null;
   ratio: number | null;
   baselineN: number | null;

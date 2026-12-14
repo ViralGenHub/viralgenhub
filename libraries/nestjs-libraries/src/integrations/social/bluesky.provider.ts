@@ -1,4 +1,6 @@
 import {
+  AnalyticsData,
+  NoPostNumbers,
   AuthTokenDetails,
   PendingCheckResponse,
   PostDetails,
@@ -1161,6 +1163,49 @@ export class BlueskyProvider extends SocialAbstract implements SocialProvider {
       id: p.handle,
       image: p.avatar,
     }));
+  }
+
+  // Per-post numbers from the public AppView (no login needed for public
+  // posts). Bluesky has no view count, so there is no "Views" row: the Results
+  // page shows the total of the rows below as "Engagements".
+  async postAnalytics(
+    integrationId: string,
+    accessToken: string,
+    postId: string,
+    date: number
+  ): Promise<AnalyticsData[]> {
+    if (!postId || !postId.startsWith('at://')) {
+      return [];
+    }
+    const today = dayjs().format('YYYY-MM-DD');
+    const res = await fetch(
+      `https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts?uris=${encodeURIComponent(
+        postId
+      )}`,
+      { headers: { accept: 'application/json' } }
+    );
+    if (!res.ok) {
+      throw new Error(`Bluesky post lookup failed (${res.status})`);
+    }
+    const { posts } = await res.json();
+    const post = posts?.[0];
+    if (!post) {
+      // deleted, or not visible to the public AppView
+      throw new NoPostNumbers('Bluesky no longer shows this post');
+    }
+    const rows: [string, number | undefined][] = [
+      ['Likes', post.likeCount],
+      ['Reposts', post.repostCount],
+      ['Replies', post.replyCount],
+      ['Quotes', post.quoteCount],
+    ];
+    return rows
+      .filter(([, n]) => typeof n === 'number')
+      .map(([label, n]) => ({
+        label,
+        percentageChange: 0,
+        data: [{ total: String(n), date: today }],
+      }));
   }
 
   mentionFormat(idOrHandle: string, name: string) {

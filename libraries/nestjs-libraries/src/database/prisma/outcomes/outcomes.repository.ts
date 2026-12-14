@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { OutcomeStatus, Prisma } from '@prisma/client';
+import { engagementsOf } from '@gitroom/nestjs-libraries/database/prisma/outcomes/outcome.metrics';
 import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 
 // Never a raw row: Integration holds tokens, so only these fields leave.
@@ -91,6 +92,7 @@ export class OutcomesRepository {
         organizationId: true,
         integrationId: true,
         publishDate: true,
+        settings: true,
         integration: { select: { providerIdentifier: true } },
       },
     });
@@ -113,7 +115,7 @@ export class OutcomesRepository {
   async baselineValues(params: {
     integrationId: string;
     ageHours: number;
-    metric: 'views' | 'likes';
+    metric: 'views' | 'likes' | 'engagements';
     excludePostId: string;
     since: Date;
   }): Promise<number[]> {
@@ -125,11 +127,25 @@ export class OutcomesRepository {
         metric: params.metric,
         postId: { not: params.excludePostId },
         takenAt: { gte: params.since },
+        // stories have no lasting views and never feed a baseline
+        // (NULL settings must stay in: NOT LIKE alone would drop them)
+        post: {
+          OR: [
+            { settings: null },
+            { NOT: { settings: { contains: '"post_type":"story"' } } },
+          ],
+        },
       },
-      select: { views: true, likes: true },
+      select: { views: true, likes: true, comments: true, shares: true },
     });
     return rows
-      .map((r) => (params.metric === 'views' ? r.views : r.likes))
+      .map((r) =>
+        params.metric === 'views'
+          ? r.views
+          : params.metric === 'engagements'
+            ? engagementsOf(r)
+            : r.likes
+      )
       .filter((v): v is number => typeof v === 'number');
   }
 
@@ -163,6 +179,8 @@ export class OutcomesRepository {
         content: true,
         publishDate: true,
         releaseURL: true,
+        releaseId: true,
+        settings: true,
         integration: { select: channel },
         outcomes: {
           orderBy: { ageHours: 'asc' },
