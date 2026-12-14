@@ -23,6 +23,10 @@ model Organization {
   // Only set by account deletion, never by anything else.
   purgeAfter          DateTime?
   purgedAt            DateTime?
+  // Security (phase B5a): when an Owner/Admin turned on "Require 2FA for
+  // everyone in this workspace". Members without 2FA get a 7-day grace from
+  // this moment, then are blocked until they set it up. null = not required.
+  requireTwoFactorSince DateTime?
   allowTrial          Boolean              @default(false)
   isTrailing          Boolean              @default(false)
   shortlink           ShortLinkPreference  @default(ASK)
@@ -125,6 +129,19 @@ model User {
   // ViralGenHub: id of the newest "What's new" entry this person has seen
   // (libraries/helpers/src/utils/whats.new.ts); null = never opened the list
   whatsNewSeen          String?
+  // Security (phase B5a). The TOTP secret is encrypted at rest (AES-256-GCM,
+  // token.encryption.ts); recovery codes are stored as peppered hashes only.
+  twoFactorSecret         String?
+  twoFactorPendingSecret  String?
+  twoFactorEnabledAt      DateTime?
+  twoFactorRecoveryCodes  String[]  @default([])
+  // last accepted TOTP time step: a code is single-use (replay guard)
+  twoFactorLastStep       Int?
+  twoFactorFailedAttempts Int       @default(0)
+  twoFactorLockedUntil    DateTime?
+  passkeys                UserPasskey[]
+  sessions                UserSession[]
+  webauthnChallenges      WebAuthnChallenge[]
   comments              Comments[]
   items                 ItemUser[]
   groupBuyer            MessagesGroup[]      @relation("groupBuyer")
@@ -149,6 +166,61 @@ model User {
   @@index([lastOnline])
   @@index([pictureId])
   @@index([deletedAt])
+}
+
+// Security (phase B5a): one row per login session. id is the `jti` claim of the
+// session JWT (sessions signed before this release get a derived id the first
+// time they are seen). revokedAt makes the auth middleware refuse the token.
+model UserSession {
+  id         String    @id
+  userId     String
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  userAgent  String?
+  ip         String?
+  country    String?
+  deviceId   String?
+  // last time the user proved who they are again (password, code or passkey);
+  // sensitive actions need this within 10 minutes
+  stepUpAt   DateTime?
+  revokedAt  DateTime?
+  user       User      @relation(fields: [userId], references: [id])
+
+  @@index([userId, revokedAt])
+  @@index([userId, deviceId])
+}
+
+// Security (phase B5a): a registered passkey (WebAuthn credential).
+model UserPasskey {
+  id           String    @id @default(uuid())
+  userId       String
+  name         String
+  credentialId String    @unique
+  publicKey    Bytes
+  counter      Int       @default(0)
+  transports   String[]  @default([])
+  deviceType   String?
+  backedUp     Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+  user         User      @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}
+
+// Security (phase B5a): single-use WebAuthn challenge, deleted when consumed.
+model WebAuthnChallenge {
+  id        String   @id @default(uuid())
+  // null for a password-less sign-in started before we know who it is
+  userId    String?
+  kind      String
+  challenge String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User?    @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model UsedCodes {
