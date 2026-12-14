@@ -12,6 +12,14 @@ import {
   signPurposeToken,
   verifyPurposeToken,
 } from '@gitroom/helpers/auth/purpose.tokens';
+import { randomUUID } from 'crypto';
+import { SecurityService } from '@gitroom/nestjs-libraries/database/prisma/security/security.service';
+import {
+  describeUserAgent,
+  looksLikeRecoveryCode,
+  stripSecurityFields,
+  TRUST_DEVICE_DAYS,
+} from '@gitroom/helpers/auth/two.factor';
 import { ForgotReturnPasswordDto } from '@gitroom/nestjs-libraries/dtos/auth/forgot-return.password.dto';
 import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
 import { NewsletterService } from '@gitroom/nestjs-libraries/newsletter/newsletter.service';
@@ -35,13 +43,59 @@ const resetEmail = (url: string) => `
 <p style="font-size:13px;color:#6b7280">If you did not ask to reset your password, you can ignore this email; your password stays the same.</p>
 `;
 
+// Security phase B5a: sent when an account signs in from a browser it has not
+// used before. The link signs everything out and starts a password reset.
+const newDeviceEmail = (
+  when: string,
+  device: string,
+  country: string | null | undefined,
+  secureUrl: string
+) => `
+<p>Your ${process.env.EMAIL_FROM_NAME || 'ViralGenHub'} account was just signed in to from a new browser or device.</p>
+<p><strong>When:</strong> ${when}<br><strong>Device:</strong> ${device}${
+  country ? `<br><strong>Approximate location:</strong> ${country}` : ''
+}</p>
+<p>If this was you, there is nothing to do.</p>
+<p>If it was not you, secure your account now. This signs out every device and sends you a link to choose a new password.</p>
+<p><a href="${secureUrl}" style="display:inline-block;background:#b91c1c;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">This wasn't me</a></p>
+<p style="font-size:13px;color:#6b7280">If the button does not work, copy this link into your browser:<br><span style="word-break:break-all">${secureUrl}</span></p>
+`;
+
+// What the controller knows about the request that is signing in.
+export type SessionMeta = {
+  ip?: string | null;
+  userAgent?: string | null;
+  country?: string | null;
+  // request cookies (device id and trusted-device token)
+  cookies?: Record<string, string | undefined>;
+};
+
+// a user row as the sign-in paths load it (full row, or a selected subset)
+type LoginUser = { id: string; email?: string; [key: string]: any };
+
+export type LoginOutcome = {
+  addedOrg?: any;
+  // the session, when sign-in is complete
+  jwt?: string;
+  // the second factor is still owed
+  challenge?: {
+    token: string;
+    methods: { totp: boolean; passkeys: number };
+  };
+  // device id to set as a cookie (a new browser)
+  deviceId?: string;
+  // a "trust this device" token to set as a cookie
+  trustToken?: string;
+};
+
 @Injectable()
 export class AuthService {
   constructor(
     private _userService: UsersService,
     private _organizationService: OrganizationService,
     private _emailService: EmailService,
-    private _providerManager: AuthProviderManager
+    private _providerManager: AuthProviderManager,
+    private _securityService: SecurityService
   ) {}
   async canRegister(provider: string) {
     if (
@@ -59,8 +113,10 @@ export class AuthService {
     body: CreateOrgUserDto | LoginUserDto,
     ip: string,
     userAgent: string,
-    addToOrg?: boolean | { orgId: string; role: 'USER' | 'ADMIN'; id: string }
-  ) {
+    addToOrg?: boolean | { orgId: string; role: 'USER' | 'ADMIN'; id: string },
+    meta: SessionMeta = {}
+  ): Promise<LoginOutcome> {
+    meta = { ip, userAgent, ...meta };
     if (provider === Provider.LOCAL) {
       if (process.env.DISALLOW_PLUS && body.email.includes('+')) {
         throw new Error('Email with plus sign is not allowed');
@@ -102,7 +158,10 @@ export class AuthService {
               )
             : false;
 
-        const obj = { addedOrg, jwt: await this.jwt(create.users[0].user) };
+        const obj = {
+          addedOrg,
+          ...(await this.startSession(create.users[0].user, meta)),
+        };
         await this._emailService.sendEmailSync(
           body.email,
           'Activate your account',
@@ -126,7 +185,7 @@ export class AuthService {
 
       this.assertNotDisabled(user);
 
-      return { addedOrg: false, jwt: await this.jwt(user) };
+      return { addedOrg: false, ...(await this.completeLogin(user, meta)) };
     }
 
     const user = await this.loginOrRegisterProvider(
@@ -137,8 +196,12 @@ export class AuthService {
     );
     this.assertNotDisabled(user);
 
+    const outcome = await this.completeLogin(user, meta);
+
+    // an invite is only accepted once sign-in is complete (not while the
+    // second factor is still owed)
     const addedOrg =
-      addToOrg && typeof addToOrg !== 'boolean'
+      !outcome.challenge && addToOrg && typeof addToOrg !== 'boolean'
         ? await this._organizationService.addUserToOrg(
             user.id,
             addToOrg.id,
@@ -146,7 +209,7 @@ export class AuthService {
             addToOrg.role
           )
         : false;
-    return { addedOrg, jwt: await this.jwt(user) };
+    return { addedOrg, ...outcome };
   }
 
   public getOrgFromCookie(cookie?: string) {
@@ -296,7 +359,7 @@ export class AuthService {
     return this._userService.updatePassword(user.id, body.password);
   }
 
-  async activate(code: string, tracking: string) {
+  async activate(code: string, tracking: string, meta: SessionMeta = {}) {
     const token = verifyPurposeToken(code, 'activate');
     if (!token?.email) {
       return false;
@@ -316,7 +379,8 @@ export class AuthService {
       this._track('register', user.email, tracking).catch((err) => {});
       await NewsletterService.register(user.email);
       // the session is signed from the stored row, not from the emailed token
-      return this.jwt({ ...getUserAgain, activated: true });
+      return (await this.startSession({ ...getUserAgain, activated: true }, meta))
+        .jwt;
     }
 
     return false;
@@ -355,8 +419,9 @@ export class AuthService {
     code: string,
     redirectUri?: string,
     state?: string,
-    stateCookie?: string
-  ) {
+    stateCookie?: string,
+    meta: SessionMeta = {}
+  ): Promise<LoginOutcome & { token?: string }> {
     // the mobile app passes redirect_uri and keeps no cookies, the web flow
     // never passes it, so the state nonce is only enforced for the web flow
     if (
@@ -379,7 +444,7 @@ export class AuthService {
     );
     if (checkExists) {
       this.assertNotDisabled(checkExists);
-      return { jwt: await this.jwt(checkExists) };
+      return this.completeLogin(checkExists, meta);
     }
 
     return { token };
@@ -397,17 +462,233 @@ export class AuthService {
     }
   }
 
-  // The only signer of login sessions: 30-day expiry, and the user's current
-  // tokenVersion so a later password reset or deletion refuses this token
-  private async jwt(
-    user: Omit<User, 'password'> & { password?: string | null }
+  // ---- sessions and second factor -----------------------------------------------
+
+  private isTrustedDevice(
+    user: { id: string; tokenVersion?: number; twoFactorEnabledAt?: Date | null },
+    cookies?: Record<string, string | undefined>
   ) {
-    if (user.password) {
-      delete user.password;
+    const token = cookies?.vgh_trust;
+    if (!token) {
+      return false;
     }
+    const t = verifyPurposeToken<{ id: string; tv: number; tfa: number }>(
+      token,
+      'trusted-device'
+    );
+    return (
+      !!t &&
+      t.id === user.id &&
+      t.tv === (user.tokenVersion ?? 0) &&
+      t.tfa === (user.twoFactorEnabledAt?.getTime() ?? 0)
+    );
+  }
+
+  // Password and OAuth sign-in both end here. A user with a second factor gets
+  // a 5-minute challenge token instead of a session (unless this browser was
+  // trusted for 30 days); everyone else is signed in exactly as before.
+  private async completeLogin(
+    user: LoginUser,
+    meta: SessionMeta
+  ): Promise<Omit<LoginOutcome, 'addedOrg'>> {
+    const factors = await this._securityService.getSecondFactors(user.id);
+    if (factors.any) {
+      const full = await this._userService.getUserById(user.id);
+      if (!full || !this.isTrustedDevice(full, meta.cookies)) {
+        return {
+          challenge: {
+            token: signPurposeToken('twofactor', { id: user.id }),
+            methods: { totp: factors.totp, passkeys: factors.passkeys },
+          },
+        };
+      }
+    }
+    return this.startSession(user, meta);
+  }
+
+  // The second step of sign-in: the challenge token plus a code, a recovery
+  // code or a passkey assertion.
+  async completeTwoFactor(
+    challengeToken: string,
+    input: {
+      code?: string;
+      recoveryCode?: string;
+      passkey?: { challengeId: string; response: any };
+      trustDevice?: boolean;
+    },
+    meta: SessionMeta
+  ): Promise<LoginOutcome> {
+    const challenge = verifyPurposeToken<{ id: string }>(
+      challengeToken,
+      'twofactor'
+    );
+    if (!challenge) {
+      throw new HttpException(
+        { code: 'CHALLENGE_EXPIRED', msg: 'Your sign-in timed out. Sign in again.' },
+        400
+      );
+    }
+    const user = await this._userService.getUserById(challenge.id);
+    if (!user || !user.activated) {
+      throw new HttpException('Invalid sign-in', 400);
+    }
+    this.assertNotDisabled(user);
+
+    if (input.passkey) {
+      await this._securityService.passkeyAuthVerify(
+        input.passkey.challengeId,
+        input.passkey.response,
+        user.id
+      );
+    } else if (
+      !(await this._securityService.verifySecondFactor(user.id, {
+        code: input.code,
+        recoveryCode: input.recoveryCode,
+      }))
+    ) {
+      throw new HttpException(
+        { code: 'WRONG_CODE', msg: 'That code is not right.' },
+        400
+      );
+    }
+
+    const session = await this.startSession(user, meta);
+    return {
+      ...session,
+      trustToken: input.trustDevice
+        ? this.signTrustToken(user)
+        : undefined,
+    };
+  }
+
+  signTrustToken(user: {
+    id: string;
+    tokenVersion?: number;
+    twoFactorEnabledAt?: Date | null;
+  }) {
     return AuthChecker.signJWT(
-      { ...user, tokenVersion: user.tokenVersion ?? 0 },
-      { expiresIn: AUTH_SESSION_TTL }
+      {
+        id: user.id,
+        purpose: 'trusted-device',
+        tv: user.tokenVersion ?? 0,
+        tfa: user.twoFactorEnabledAt?.getTime() ?? 0,
+      },
+      { expiresIn: `${TRUST_DEVICE_DAYS}d` }
+    );
+  }
+
+  twoFactorPasskeyOptions(challengeToken: string) {
+    const challenge = verifyPurposeToken<{ id: string }>(
+      challengeToken,
+      'twofactor'
+    );
+    if (!challenge) {
+      throw new HttpException(
+        { code: 'CHALLENGE_EXPIRED', msg: 'Your sign-in timed out. Sign in again.' },
+        400
+      );
+    }
+    return this._securityService.passkeyAuthOptions(challenge.id);
+  }
+
+  // password-less: the passkey is the whole sign-in (it proves possession and
+  // user verification), so there is no second step
+  passkeyLoginOptions() {
+    return this._securityService.passkeyAuthOptions();
+  }
+
+  async passkeyLogin(
+    challengeId: string,
+    response: any,
+    meta: SessionMeta
+  ): Promise<LoginOutcome> {
+    const userId = await this._securityService.passkeyAuthVerify(
+      challengeId,
+      response
+    );
+    const user = await this._userService.getUserById(userId);
+    if (!user || !user.activated) {
+      throw new HttpException('Invalid sign-in', 400);
+    }
+    this.assertNotDisabled(user);
+    return this.startSession(user, meta);
+  }
+
+  // "This wasn't me": signs every session out and starts a password reset
+  async secureAccount(token: string) {
+    const t = verifyPurposeToken<{ id: string }>(token, 'secure-account');
+    if (!t) {
+      return false;
+    }
+    const user = await this._userService.getUserById(t.id);
+    if (!user) {
+      return false;
+    }
+    await this._securityService.revokeAllSessions(user.id);
+    if (user.providerName === Provider.LOCAL) {
+      await this.forgot(user.email);
+    }
+    return true;
+  }
+
+  // The only signer of login sessions: 30-day expiry, the user's current
+  // tokenVersion so a later password reset or deletion refuses this token, and
+  // a `jti` that names the Session row (revocation, the sessions list, step-up).
+  // Creates that row. Returns the JWT and, for a browser we have not seen
+  // before, the device id to set as a cookie (and sends the new-device email).
+  private async startSession(
+    user: LoginUser,
+    meta: SessionMeta
+  ): Promise<Pick<LoginOutcome, 'jwt' | 'deviceId'>> {
+    const knownDevice = meta.cookies?.vgh_device;
+    const deviceId = knownDevice || randomUUID();
+    const jti = randomUUID();
+
+    const newDevice = await this._securityService
+      .isNewDevice(user.id, knownDevice)
+      .catch(() => false);
+
+    await this._securityService.createSession({
+      id: jti,
+      userId: user.id,
+      userAgent: meta.userAgent || null,
+      ip: meta.ip || null,
+      country: meta.country || null,
+      deviceId,
+    });
+
+    if (newDevice) {
+      this.sendNewDeviceEmail(user, meta).catch(() => {});
+    }
+
+    const safe = stripSecurityFields(user as Record<string, any>);
+    const jwt = AuthChecker.signJWT(
+      { ...safe, tokenVersion: user.tokenVersion ?? 0 },
+      { expiresIn: AUTH_SESSION_TTL, jwtid: jti }
+    );
+    return { jwt, deviceId: knownDevice ? undefined : deviceId };
+  }
+
+  private async sendNewDeviceEmail(
+    user: { id: string; email?: string },
+    meta: SessionMeta
+  ) {
+    if (!user.email) {
+      return;
+    }
+    const secureUrl = `${process.env.FRONTEND_URL}/auth/secure/${signPurposeToken(
+      'secure-account',
+      { id: user.id }
+    )}`;
+    await this._emailService.sendEmailSync(
+      user.email,
+      'New sign-in to your account',
+      newDeviceEmail(
+        new Date().toUTCString(),
+        describeUserAgent(meta.userAgent),
+        meta.country,
+        secureUrl
+      )
     );
   }
 }

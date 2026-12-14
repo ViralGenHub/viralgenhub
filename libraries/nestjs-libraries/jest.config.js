@@ -18,6 +18,7 @@ module.exports = {
     '<rootDir>/libraries/nestjs-libraries/src/**/*.spec.ts',
     '<rootDir>/libraries/helpers/src/auth/token.encryption.spec.ts',
     '<rootDir>/libraries/helpers/src/auth/purpose.tokens.spec.ts',
+    '<rootDir>/libraries/helpers/src/auth/two.factor.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/early.access.intent.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/platform.status.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/workspace.roles.spec.ts',
@@ -31,8 +32,27 @@ module.exports = {
     '<rootDir>/apps/backend/src/public-api/routes/v1/*.spec.ts',
     '<rootDir>/apps/backend/src/services/auth/permissions/*.spec.ts',
     '<rootDir>/apps/backend/src/services/auth/providers/apple.provider.spec.ts',
+    '<rootDir>/apps/backend/src/services/auth/auth.service.*.spec.ts',
+    '<rootDir>/apps/backend/src/services/auth/auth.middleware.*.spec.ts',
+  ],
+  // otplib 13 pulls in ESM-only @scure/@noble packages (a plain `require` in
+  // the backend on Node 22.12+, but jest needs them compiled to commonjs)
+  transformIgnorePatterns: [
+    '/node_modules/(?!(@scure|@noble|@otplib|otplib)/)',
   ],
   transform: {
+    '^.+\\.m?js$': [
+      'ts-jest',
+      {
+        tsconfig: {
+          allowJs: true,
+          isolatedModules: true,
+          module: 'commonjs',
+          target: 'es2021',
+          esModuleInterop: true,
+        },
+      },
+    ],
     '^.+\\.ts$': [
       'ts-jest',
       {

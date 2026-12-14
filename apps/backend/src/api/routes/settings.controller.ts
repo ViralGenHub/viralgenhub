@@ -7,6 +7,7 @@ import {
   Param,
   Post,
 } from '@nestjs/common';
+import { RequireStepUp } from '@gitroom/backend/services/auth/step.up.guard';
 import { GetOrgFromRequest } from '@gitroom/nestjs-libraries/user/org.from.request';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { Organization, User } from '@prisma/client';
@@ -35,6 +36,7 @@ export class SettingsController {
   }
 
   @Post('/team')
+  @RequireStepUp()
   @CheckPolicies(
     [AuthorizationActions.Create, Sections.TEAM_MEMBERS],
     [AuthorizationActions.Create, Sections.ADMIN]
@@ -48,6 +50,7 @@ export class SettingsController {
   }
 
   @Post('/team/add')
+  @RequireStepUp()
   async addTeamMember(
     @GetUserFromRequest() user: User,
     @GetOrgFromRequest() org: Organization,
@@ -61,6 +64,7 @@ export class SettingsController {
   }
 
   @Delete('/team/:id')
+  @RequireStepUp()
   @CheckPolicies(
     [AuthorizationActions.Create, Sections.TEAM_MEMBERS],
     [AuthorizationActions.Create, Sections.ADMIN]
