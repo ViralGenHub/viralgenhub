@@ -21,11 +21,13 @@ import { MediaProcessorJob } from '@gitroom/nestjs-libraries/upload/media.proces
 import { extname } from 'path';
 import { randomBytes } from 'crypto';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
-import { ssrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
+import { fetchRemoteMedia } from '@gitroom/nestjs-libraries/upload/remote.fetch';
 import {
   getMaxSize,
   uploadStreamToStorage,
 } from '@gitroom/nestjs-libraries/upload/custom.upload.validation';
+import { MediaRetentionService } from '@gitroom/nestjs-libraries/media-retention/media.retention.service';
+import { MediaQuotaExceededException } from '@gitroom/nestjs-libraries/media-retention/media.messages';
 
 // What every upload is normalized to before a provider ever sees it. The
 // service applies exactly these, so a platform-specific need belongs in the
@@ -91,11 +93,24 @@ export class MediaService {
     private _openAi: OpenaiService,
     private _subscriptionService: SubscriptionService,
     private _videoManager: VideoManager,
-    private _temporalService: TemporalService
+    private _temporalService: TemporalService,
+    private _retention: MediaRetentionService
   ) {}
 
+  // Really deletes the file (R2 or local), not just a flag; refused with a 409
+  // while a scheduled, queued or draft post still uses it
   async deleteMedia(org: string, id: string) {
-    return this._mediaRepository.deleteMedia(org, id);
+    return this._retention.deleteOne(org, id);
+  }
+
+  // Before a transfer: refuses with the 413 + MEDIA_QUOTA_EXCEEDED message
+  // when the library has no room for `incomingBytes` (0 when unknown)
+  assertCanStore(org: string, incomingBytes = 0) {
+    return this._retention.assertCanStore(org, incomingBytes);
+  }
+
+  mediaUsage(org: string) {
+    return this._retention.usage(org);
   }
 
   getMediaById(id: string) {
@@ -130,21 +145,8 @@ export class MediaService {
   // and a few upload parts are ever in memory, so a 1 GB video does not cost
   // 1 GB of heap
   async uploadFromUrl(org: string, url: string) {
-    let response: globalThis.Response;
-    try {
-      response = await fetch(url, {
-        // @ts-ignore — undici option, not in lib.dom fetch types
-        dispatcher: ssrfSafeDispatcher,
-      });
-    } catch (err) {
-      // Network-level failure (DNS, connection refused, SSRF block, etc.) —
-      // fetch rejects rather than returning a non-ok response. Keep the real
-      // reason reachable for callers that want to surface it
-      throw new BadRequestException('Failed to fetch URL', { cause: err });
-    }
-    if (!response.ok || !response.body) {
-      throw new BadRequestException('Failed to fetch URL');
-    }
+    // Redirects capped and re-checked per hop, timeout, DNS-pinned connection
+    const response = await fetchRemoteMedia(url);
 
     // Cheap early exit when the server declares the size; Content-Length may
     // be absent or wrong, so the stream cap below is what really enforces it.
@@ -154,26 +156,59 @@ export class MediaService {
       await response.body.cancel();
       throw new BadRequestException('File is too large.');
     }
+    // Library full: refuse before the body is read (the stream is dropped)
+    try {
+      await this._retention.assertCanStore(org, declaredSize || 0);
+    } catch (err) {
+      await response.body.cancel();
+      throw err;
+    }
 
     const uploaded = await uploadStreamToStorage(
       this.storage,
       response.body,
       declaredSize
     );
-    return this.saveFile(org, uploaded.originalname, uploaded.path);
+    return this.saveFile(
+      org,
+      uploaded.originalname,
+      uploaded.path,
+      undefined,
+      uploaded.size
+    );
   }
 
-  saveFile(
+  // `fileSize` is the stored byte count when the caller knows it (every upload
+  // path does; AI-generated files are sized later by the daily worker). A file
+  // that turns out not to fit the quota (a chunked upload, a lying
+  // Content-Length) is deleted again and refused.
+  async saveFile(
     org: string,
     fileName: string,
     filePath: string,
-    originalName?: string
+    originalName?: string,
+    fileSize?: number
   ) {
+    if (fileSize && fileSize > 0) {
+      try {
+        await this._retention.assertCanStore(org, fileSize);
+      } catch (err) {
+        if (err instanceof MediaQuotaExceededException) {
+          try {
+            await this.storage.removeFile(filePath);
+          } catch (removeErr) {
+            console.error('Could not remove refused upload:', removeErr);
+          }
+        }
+        throw err;
+      }
+    }
     return this._mediaRepository.saveFile(
       org,
       fileName,
       filePath,
-      originalName
+      originalName,
+      fileSize
     );
   }
 
@@ -183,9 +218,16 @@ export class MediaService {
     org: string,
     fileName: string,
     filePath: string,
-    originalName?: string
+    originalName?: string,
+    fileSize?: number
   ) {
-    const media = await this.saveFile(org, fileName, filePath, originalName);
+    const media = await this.saveFile(
+      org,
+      fileName,
+      filePath,
+      originalName,
+      fileSize
+    );
     const client = this._temporalService.client.getRawClient();
     if (
       !this.processor ||
@@ -276,14 +318,16 @@ export class MediaService {
     sessionId: string,
     fileName: string,
     filePath: string,
-    originalName?: string
+    originalName?: string,
+    fileSize?: number
   ) {
     await this.checkUploadSession(org, sessionId);
     const media = await this.saveUploadedFile(
       org,
       fileName,
       filePath,
-      originalName
+      originalName,
+      fileSize
     );
     // a list, so parallel uploads of the same session can't overwrite each other
     await ioRedis.rpush(`uploadSessionMedia:${sessionId}`, media.id);

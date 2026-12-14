@@ -20,3 +20,5 @@ export * from './generate.video.workflow';
 export * from './process.media.workflow';
 export * from './clipping.workflow';
 export * from './account.purge.workflow';
+export * from './media.retention.workflow';
+export * from './outcomes.workflow.v1.0.0';

@@ -4,8 +4,10 @@ export class BillingSubscribeDto {
   @IsIn(['MONTHLY', 'YEARLY'])
   period: 'MONTHLY' | 'YEARLY';
 
-  @IsIn(['STANDARD', 'PRO', 'TEAM', 'ULTIMATE'])
-  billing: 'STANDARD' | 'PRO' | 'TEAM' | 'ULTIMATE';
+  // Only sold plans can be bought. PRO and ULTIMATE (In-house) are refused
+  // with a 400 by the validation pipe.
+  @IsIn(['STANDARD', 'TEAM'])
+  billing: 'STANDARD' | 'TEAM';
 
   @IsString()
   @IsOptional()

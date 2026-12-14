@@ -354,7 +354,7 @@ export const SellFaq: FC = () => {
       title: t('vgh_faq_platforms', 'Which platforms can I post to?'),
       description: t(
         'vgh_faq_platforms_a',
-        'Every platform marked live on viralgenhub.com. Some are in preview and others are coming soon; the site always shows the current list.'
+        'Every platform marked live on viralgenhub.com. Some are awaiting the platform\'s approval, some are in preview and others are coming soon; the site always shows the current list and its counts.'
       ),
     },
     {

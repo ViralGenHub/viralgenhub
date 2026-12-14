@@ -1,0 +1,84 @@
+import { AnalyticsData } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
+
+export const OUTCOME_AGES = [1, 24, 72, 168] as const;
+
+export type OutcomeNumbers = {
+  views: number | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  saves: number | null;
+  reach: number | null;
+};
+
+type NumberKey = keyof OutcomeNumbers;
+
+// Provider labels (as the per-post analytics return them) mapped to our number
+// columns. Keyed by providerIdentifier, "default" is the fallback. Labels that
+// are not listed stay in `metrics` only.
+const LABELS: Record<string, Partial<Record<NumberKey, string[]>>> = {
+  default: {
+    views: ['Views', 'Impressions'],
+    likes: ['Likes', 'Reactions'],
+    comments: ['Comments', 'Replies'],
+    shares: ['Shares', 'Retweets', 'Reposts'],
+    saves: ['Saves', 'Bookmarks'],
+    reach: ['Reach', 'Unique Impressions'],
+  },
+};
+
+// Providers that cannot give per-post numbers, with the reason shown in the UI.
+const NO_NUMBERS: Record<string, string> = {
+  instagram: 'Instagram view counts are not available for this post type',
+  'instagram-standalone':
+    'Instagram view counts are not available for this post type',
+  dribbble: 'Dribbble does not give per-post numbers',
+  gmb: 'Google Business Profile does not give per-post numbers',
+};
+
+export const noNumbersReason = (
+  providerIdentifier: string,
+  supported: boolean
+) =>
+  NO_NUMBERS[providerIdentifier] ||
+  (supported
+    ? 'The platform returned no numbers for this post'
+    : 'This platform does not give per-post numbers');
+
+const latest = (row: AnalyticsData): number | null => {
+  const last = row.data?.[row.data.length - 1];
+  const n = Number(last?.total);
+  return Number.isFinite(n) ? Math.round(n) : null;
+};
+
+export const normaliseMetrics = (
+  providerIdentifier: string,
+  data: AnalyticsData[]
+) => {
+  const table = { ...LABELS.default, ...(LABELS[providerIdentifier] || {}) };
+  const metrics: Record<string, number> = {};
+  const out: OutcomeNumbers = {
+    views: null,
+    likes: null,
+    comments: null,
+    shares: null,
+    saves: null,
+    reach: null,
+  };
+  for (const row of data || []) {
+    const value = latest(row);
+    if (value === null) {
+      continue;
+    }
+    metrics[row.label] = value;
+    for (const key of Object.keys(table) as NumberKey[]) {
+      if (out[key] === null && table[key]!.includes(row.label)) {
+        out[key] = value;
+      }
+    }
+  }
+  // the number the ratio uses: views when the platform gives them, else likes
+  const metric: 'views' | 'likes' | null =
+    out.views !== null ? 'views' : out.likes !== null ? 'likes' : null;
+  return { numbers: out, metrics, metric };
+};

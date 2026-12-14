@@ -5,6 +5,8 @@ export interface UploadedStream {
   originalname: string;
   path: string;
   mimetype: string;
+  // bytes stored, set by uploadStreamToStorage
+  size?: number;
 }
 
 export interface IUploadProvider {
@@ -19,6 +21,18 @@ export interface IUploadProvider {
     ext: string
   ): Promise<UploadedStream>;
   removeFile(filePath: string): Promise<void>;
+  // Size in bytes of a stored file (public URL, key or path); undefined when
+  // the file is not there. Used to fill in sizes the upload did not record.
+  sizeOf?(filePath: string): Promise<number | undefined>;
+  // One page of stored objects, oldest listing order of the provider, for the
+  // orphan sweep. `cursor` is opaque; undefined next means the end.
+  listObjects?(
+    cursor: string | undefined,
+    limit: number
+  ): Promise<{
+    objects: { key: string; url: string; size: number; modified: Date }[];
+    next?: string;
+  }>;
   // Presigned URLs handed to the media processor, which has no storage
   // credentials; only cloud storage can mint them
   signDownloadUrl?(fileName: string): Promise<string>;

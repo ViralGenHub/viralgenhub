@@ -28,6 +28,7 @@ import {
   COOLING_OFF_DAYS,
   coolingOffRefund,
   coolingOffUntil,
+  StripeService,
 } from './stripe.service';
 
 const DAY = 24 * 60 * 60;
@@ -75,4 +76,20 @@ describe('cooling-off window', () => {
       (created + COOLING_OFF_DAYS * DAY) * 1000
     );
   });
+});
+
+describe('checkout refuses non-sold plans', () => {
+  // the guard runs before any dependency is touched
+  const svc = Object.create(StripeService.prototype) as any;
+  for (const billing of ['ULTIMATE', 'PRO']) {
+    for (const call of ['prorate', 'embedded', 'subscribe']) {
+      it(`${call} refuses ${billing} with a 400`, async () => {
+        const args =
+          call === 'prorate'
+            ? ['org', { billing, period: 'MONTHLY' }]
+            : ['u', 'org', 'user', { billing, period: 'MONTHLY' }, false];
+        await expect(svc[call](...args)).rejects.toMatchObject({ status: 400 });
+      });
+    }
+  }
 });

@@ -7,6 +7,7 @@ import { Select } from '@gitroom/react/form/select';
 import {
   adminPlanLabel,
   CURRENCY_SYMBOL,
+  INHOUSE_TIER,
   planDisplayName,
   SOLD_TIERS,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
@@ -603,7 +604,7 @@ export const Subscription = () => {
       <option>
         {t('add_free_subscription', '-- ADD FREE SUBSCRIPTION --')}
       </option>
-      {SOLD_TIERS.filter((f) => f !== 'FREE').map((key) => (
+      {[...SOLD_TIERS.filter((f) => f !== 'FREE'), INHOUSE_TIER].map((key) => (
         <option key={key} value={key}>
           {adminPlanLabel(key)}
         </option>

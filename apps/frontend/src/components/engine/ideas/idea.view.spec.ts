@@ -1,0 +1,92 @@
+import {
+  expiryView,
+  groupByStatus,
+  IdeaItem,
+  oddsQualified,
+  oddsTargets,
+  oddsView,
+  outlierX,
+  scoreText,
+  whyLines,
+  remainingText,
+} from './idea.view';
+
+const NOW = new Date('2026-12-12T12:00:00Z');
+const idea = (over: Partial<IdeaItem>): IdeaItem =>
+  ({ id: 'i', status: 'NEW', expiresAt: null, ...over } as IdeaItem);
+
+describe('idea card view rules', () => {
+  it('odds carry n and show a percentage only from n=5', () => {
+    expect(oddsView({ platform: 'tiktok', transferProb: 0.68, n: 41, note: '' })).toMatchObject({
+      thin: false,
+      pct: 68,
+      n: 41,
+      to: 'TikTok',
+    });
+    expect(oddsView({ platform: 'instagram', transferProb: 0.9, n: 4, note: '' })).toMatchObject({
+      thin: true,
+      pct: null,
+      n: 4,
+    });
+    expect(oddsView({ platform: 'x', transferProb: null, n: 50, note: '' }).thin).toBe(true);
+  });
+
+  it('expiry: evergreen, red under 24 h, later, expired', () => {
+    expect(expiryView(null, NOW).kind).toBe('evergreen');
+    const soon = expiryView('2026-12-13T02:00:00Z', NOW);
+    expect(soon.kind).toBe('soon');
+    expect(remainingText(soon as any)).toBe('14 h');
+    const later = expiryView('2026-12-15T12:00:00Z', NOW);
+    expect(later.kind).toBe('later');
+    expect(remainingText(later as any)).toBe('3 d');
+    expect(expiryView('2026-12-12T11:00:00Z', NOW).kind).toBe('expired');
+  });
+
+  it('a missing outlier number is null, never 0', () => {
+    expect(outlierX(null)).toBeNull();
+    expect(outlierX(5.234)).toBe(5.2);
+  });
+
+  it('board columns group by status and hide expired New ideas only', () => {
+    const items = [
+      idea({ id: 'a', status: 'NEW', expiresAt: '2026-12-01T00:00:00Z' }),
+      idea({ id: 'b', status: 'NEW' }),
+      idea({ id: 'c', status: 'POSTED', expiresAt: '2026-12-01T00:00:00Z' }),
+    ];
+    const all = groupByStatus(items, false, NOW);
+    expect(all.NEW).toHaveLength(2);
+    const hidden = groupByStatus(items, true, NOW);
+    expect(hidden.NEW.map((i) => i.id)).toEqual(['b']);
+    expect(hidden.POSTED).toHaveLength(1);
+    expect(hidden.DROPPED).toEqual([]);
+  });
+});
+
+describe('idea card consistency rules', () => {
+  const tp = (platform: string) => ({ platform, transferProb: 0.6, n: 20, note: '' });
+  it('odds never name the source platform as a target', () => {
+    const i = idea({ sourcePlatform: 'YouTube', targetPlatforms: [tp('youtube'), tp('tiktok')] });
+    expect(oddsTargets(i).map((t) => t.platform)).toEqual(['tiktok']);
+    expect(oddsTargets(idea({ sourcePlatform: 'youtube', targetPlatforms: [tp('youtube')] }))).toEqual([]);
+  });
+  it('score is a whole number on 0..100 (engine sends 0..1)', () => {
+    expect(scoreText(95)).toBe('95');
+    expect(scoreText(94.6)).toBe('95');
+    expect(scoreText(0.7427)).toBe('74');
+    expect(scoreText(1)).toBe('100');
+  });
+  it('why strips a leading "key: " prefix', () => {
+    expect(whyLines({ why: ['on_niche: topic label', 'Still gaining ~7,700 views an hour'], sourceOutlier: null })).toEqual(['topic label', 'Still gaining ~7,700 views an hour']);
+  });
+  it('odds need n>=5 and a probability, and never name the source', () => {
+    const t = (platform: string, transferProb: number | null, n: number) => ({ platform, transferProb, n, note: '' });
+    const i = idea({ sourcePlatform: 'youtube', targetPlatforms: [t('youtube', 0.5, 50), t('tiktok', 0.68, 41), t('instagram', 0.9, 4), t('bluesky', null, 9)] });
+    expect(oddsQualified(i).map((x) => x.platform)).toEqual(['tiktok']);
+    expect(oddsQualified(idea({ sourcePlatform: 'youtube', targetPlatforms: [t('instagram', 0.9, 4)] }))).toEqual([]);
+  });
+  it('a reason that quotes its own multiplier is dropped when the field has one', () => {
+    const why = ['Beat its channel median 3x', 'Fits your niche'];
+    expect(whyLines({ why, sourceOutlier: 2 })).toEqual(['Fits your niche']);
+    expect(whyLines({ why, sourceOutlier: null })).toEqual(why);
+  });
+});

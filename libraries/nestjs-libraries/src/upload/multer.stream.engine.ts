@@ -28,6 +28,7 @@ export class MulterStreamEngine implements StorageEngine {
           path: uploaded.path,
           mimetype: uploaded.mimetype,
           originalname: `${safeBase}.${uploaded.ext}`,
+          size: uploaded.size,
         });
       },
       (err) => cb(err)

@@ -11,6 +11,8 @@ const browser = ['firefox', 'safari'].includes(process.env.EXT_BROWSER)
   ? process.env.EXT_BROWSER
   : 'chromium';
 const staging = process.env.EXT_ENV === 'staging';
+// EXT_SKOOL=off: no Skool provider, no skool.com host access, no cookies permission.
+const skool = process.env.EXT_SKOOL !== 'off';
 
 if (m.version !== pkg.version) {
   console.error(`manifest.json version ${m.version} != package.json version ${pkg.version}`);
@@ -20,13 +22,18 @@ if (m.version !== pkg.version) {
 // Each provider's hostPermission must be covered by manifest.json. 1.0.0 shipped with
 // www.skool.com only while Skool sets its sign-in cookies on skool.com, so every connect failed.
 const hostOf = (pattern) => pattern.split('://')[1].split('/')[0];
-for (const f of fs.readdirSync('src/providers/list')) {
+for (const f of skool ? fs.readdirSync('src/providers/list') : []) {
   const src = fs.readFileSync(`src/providers/list/${f}`, 'utf8');
   const want = src.match(/hostPermission:\s*'([^']+)'/)?.[1];
   if (want && !m.host_permissions.some((h) => hostOf(h) === hostOf(want))) {
     console.error(`${f}: manifest.json host_permissions must cover ${want}`);
     process.exit(1);
   }
+}
+if (!skool) {
+  m.host_permissions = m.host_permissions.filter((h) => !h.includes('skool.com'));
+  m.permissions = m.permissions.filter((p) => p !== 'cookies');
+  m.description = 'ViralGenHub helper for Safari. Only works with viralgenhub.com.';
 }
 if (staging) {
   m.name = 'ViralGenHub (staging)';

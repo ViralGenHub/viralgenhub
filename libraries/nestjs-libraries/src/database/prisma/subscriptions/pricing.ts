@@ -20,6 +20,11 @@ export interface PricingInnerInterface {
   public_api_daily_limit: number;
   webhooks: number;
   autoPost: boolean;
+  // Engine screens (Ideas, Results, Brand, Overview); only read in ENGINE_UI_MODE=tiers
+  engine_ideas?: boolean;
+  engine_results?: boolean;
+  engine_brand?: boolean;
+  engine_overview?: boolean;
 }
 export interface PricingInterface {
   [key: string]: PricingInnerInterface;
@@ -34,9 +39,20 @@ export interface PricingInterface {
 // X posts are capped per calendar month of their publish date (Joseph,
 // 2026-10-17): X's API is pay-per-use, about $0.015 a post, $0.20 with a URL.
 // Lowered from 100 and 300 to 20 and 60 (Joseph, 2026-10-25).
-// PRO and ULTIMATE are upstream tiers we do not sell. AI features (agent,
-// post generator, image generator) are on for Business only; video generation
+// ULTIMATE = In-house (Joseph, 13 Dec 2026): the plan for our own brand
+// workspaces (Nebulight, Stellar Realm, AcePath, Spin This Way, ViralGenHub).
+// It is NOT sold: it is never on the pricing/billing cards or checkout, and no
+// Stripe webhook may set it. Every limit and feature is at least Business
+// (TEAM); only the X cap differs (INHOUSE_X_POSTS_PER_MONTH). The stored tier
+// stays ULTIMATE so the Prisma enum is untouched.
+// PRO is an upstream tier we do not sell. AI features (agent, post generator,
+// image generator) are on for Business and In-house only; video generation
 // and clipping stay off in every plan.
+// Replies and thread items count towards every X cap.
+// Joseph, 13 Dec 2026: own brands, own plan, capped. Each X link-reply counts
+// as a post, so this is 150 where Business is 60.
+export const INHOUSE_X_POSTS_PER_MONTH = 150;
+
 export const pricing: PricingInterface = {
   FREE: {
     current: 'FREE',
@@ -56,6 +72,10 @@ export const pricing: PricingInterface = {
     public_api_daily_limit: 100,
     webhooks: 1,
     autoPost: false,
+    engine_ideas: false,
+    engine_results: false,
+    engine_brand: false,
+    engine_overview: false,
     generate_videos: 0,
     clipping_minutes: 0,
   },
@@ -77,6 +97,10 @@ export const pricing: PricingInterface = {
     public_api_daily_limit: 0,
     webhooks: 2,
     autoPost: false,
+    engine_ideas: true,
+    engine_results: true,
+    engine_brand: true,
+    engine_overview: false,
     generate_videos: 0,
     clipping_minutes: 0,
   },
@@ -98,6 +122,10 @@ export const pricing: PricingInterface = {
     public_api_daily_limit: 0,
     webhooks: 10,
     autoPost: true,
+    engine_ideas: true,
+    engine_results: true,
+    engine_brand: true,
+    engine_overview: true,
     generate_videos: 0,
     clipping_minutes: 0,
   },
@@ -119,16 +147,20 @@ export const pricing: PricingInterface = {
     public_api_daily_limit: 0,
     webhooks: 30,
     autoPost: true,
+    engine_ideas: true,
+    engine_results: true,
+    engine_brand: true,
+    engine_overview: true,
     generate_videos: 30,
     clipping_minutes: 300,
   },
   ULTIMATE: {
     current: 'ULTIMATE',
-    month_price: 99,
-    year_price: 950,
+    month_price: 0,
+    year_price: 0,
     channel: 100,
     posts_per_month: 1000000,
-    x_posts_per_month: 300,
+    x_posts_per_month: INHOUSE_X_POSTS_PER_MONTH,
     image_generation_count: 500,
     community_features: true,
     team_members: true,
@@ -140,8 +172,12 @@ export const pricing: PricingInterface = {
     public_api_daily_limit: 0,
     webhooks: 10000,
     autoPost: true,
-    generate_videos: 60,
-    clipping_minutes: 600,
+    engine_ideas: true,
+    engine_results: true,
+    engine_brand: true,
+    engine_overview: true,
+    generate_videos: 0,
+    clipping_minutes: 0,
   },
 };
 
@@ -152,7 +188,7 @@ const PLAN_NAMES: Record<string, string> = {
   STANDARD: 'Creator',
   TEAM: 'Business',
   PRO: 'Pro',
-  ULTIMATE: 'Ultimate',
+  ULTIMATE: 'In-house',
 };
 export const planDisplayName = (tier: string) =>
   PLAN_NAMES[tier?.toUpperCase?.()] ||
@@ -171,6 +207,30 @@ export const formatPrice = (amount: number) =>
 // Tiers shown on the billing pages. PRO and ULTIMATE stay in `pricing` for
 // upstream compatibility but are not sold.
 export const SOLD_TIERS = ['FREE', 'STANDARD', 'TEAM'];
+
+// The stored tier of our own brand workspaces (shown as "In-house").
+export const INHOUSE_TIER = 'ULTIMATE';
+export const isInHouseTier = (tier?: string | null) =>
+  String(tier || '').toUpperCase() === INHOUSE_TIER;
+
+// Business features (team members, AI, auto-post, engine screens, ...) are
+// granted to Business (TEAM) and to In-house. Use this where code names the
+// tier instead of reading a `pricing` feature flag.
+export const hasBusinessFeatures = (tier?: string | null) =>
+  ['TEAM', INHOUSE_TIER].includes(String(tier || '').toUpperCase());
+
+// Plans a customer may buy. In-house (and the unsold upstream PRO) are never
+// purchasable: checkout, prorate and the change-plan endpoints refuse them.
+export const PURCHASABLE_TIERS = ['STANDARD', 'TEAM'];
+export const isPurchasableTier = (tier?: string | null) =>
+  PURCHASABLE_TIERS.includes(String(tier || '').toUpperCase());
+
+// A payment provider (Stripe webhook, RevenueCat) may change a subscription
+// only when neither the new nor the current tier is In-house.
+export const canProviderSetTier = (
+  next?: string | null,
+  current?: string | null
+) => !isInHouseTier(next) && !isInHouseTier(current);
 // Admin screens name a plan together with its stored tier key, so staff can
 // match it to the database: "Creator (STANDARD)", "Pro (PRO, not sold)".
 export const adminPlanLabel = (tier: string) => {
@@ -215,7 +275,7 @@ export const planPostsLimitError = (
     }.`;
   }
 
-  return `Your plan includes ${allowed} ${platform} posts a month and this would go over it.`;
+  return `Your plan includes ${allowed} ${platform} posts a month (replies included) and this would go over it.`;
 };
 
 // Free-trial length for paid plans. Upstream uses 7; ViralGenHub sets

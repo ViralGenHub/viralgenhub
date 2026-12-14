@@ -83,7 +83,7 @@ export class AccountPurgeService {
   private async storage() {
     if (!this._storage) {
       const { UploadFactory } = await import(
-        '@gitroom/nestjs-libraries/upload/upload.factory'
+        '../../../upload/upload.factory'
       );
       this._storage = UploadFactory.createStorage();
     }

@@ -10,6 +10,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
+import { engineUiForSelf } from '@gitroom/nestjs-libraries/services/engine.features';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { sign } from 'jsonwebtoken';
 import { Organization, User } from '@prisma/client';
@@ -20,6 +21,7 @@ import { Response, Request } from 'express';
 import { AuthService } from '@gitroom/backend/services/auth/auth.service';
 import { AuthService as AuthChecker } from '@gitroom/helpers/auth/auth.service';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
+import { OverviewService } from '@gitroom/nestjs-libraries/database/prisma/organizations/overview.service';
 import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
 import { getCookieUrlFromDomain } from '@gitroom/helpers/subdomain/subdomain.management';
 import {
@@ -33,11 +35,12 @@ import { EmailNotificationsDto } from '@gitroom/nestjs-libraries/dtos/users/emai
 import { WhatsNewSeenDto } from '@gitroom/nestjs-libraries/dtos/users/whats-new-seen.dto';
 import { isKnownWhatsNewId } from '@gitroom/helpers/utils/whats.new';
 import { HttpForbiddenException } from '@gitroom/nestjs-libraries/services/exception.filter';
-import { RealIP } from 'nestjs-real-ip';
+import { ClientIp } from '@gitroom/nestjs-libraries/user/client.ip';
 import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import { EngineFeatures } from '@gitroom/nestjs-libraries/services/engine.features';
 import {
   AuthorizationActions,
   Sections,
@@ -54,7 +57,8 @@ export class UsersController {
     private _authService: AuthService,
     private _orgService: OrganizationService,
     private _userService: UsersService,
-    private _trackService: TrackService
+    private _trackService: TrackService,
+    private _overviewService: OverviewService
   ) {}
 
   @Get('/chatbase-token')
@@ -141,6 +145,12 @@ export class UsersController {
         : organization?.isTrailing,
       allowTrial: organization?.allowTrial && TRIALS_ENABLED,
       streakSince: organization?.streakSince || null,
+      // Engine screens: booleans only (and `locked` in tiers mode). `overview`
+      // is per user: 2+ workspaces and (platform admin or an engine-UI workspace).
+      engineUi: {
+        overview: await this._overviewService.canView(user, organization?.id),
+        ...engineUiForSelf(organization as any, user),
+      },
       publicApi:
         // @ts-ignore
         organization?.users[0]?.role === 'SUPERADMIN' ||
@@ -174,7 +184,7 @@ export class UsersController {
     @Body('id') id: string,
     @Res({ passthrough: true }) response: Response,
     @Req() req: Request,
-    @RealIP() ip: string
+    @ClientIp() ip: string
   ) {
     if (!user.isSuperAdmin) {
       await this.auditImpersonation('denied', user, req, ip);
@@ -403,6 +413,31 @@ export class UsersController {
       }));
   }
 
+  // Portfolio overview: one row per workspace the user is an active member of.
+  // Hidden (403) unless the user has 2+ workspaces and is a platform admin or
+  // in a PREVIEW_ORGS workspace.
+  // Cheap flag for the menu; same rule as the gate below, no list exposed.
+  @Get('/overview/enabled')
+  async getOverviewEnabled(
+    @GetUserFromRequest() user: User,
+    @GetOrgFromRequest() organization: Organization
+  ) {
+    return { enabled: await this._overviewService.canView(user, organization?.id) };
+  }
+
+  @Get('/overview')
+  async getOverview(
+    @GetUserFromRequest() user: User,
+    @GetOrgFromRequest() organization: Organization
+  ) {
+    if (!(await this._overviewService.canView(user, organization?.id))) {
+      // Not HttpForbiddenException: its filter clears the session cookie and
+      // answers 401, which logs the user out.
+      throw new HttpException({ code: 'engine_feature_off' }, 403);
+    }
+    return this._overviewService.getOverview(user.id);
+  }
+
   @Post('/change-org')
   changeOrg(
     @Body('id') id: string,
@@ -519,7 +554,7 @@ export class UsersController {
     @Res({ passthrough: true }) res: Response,
     @Req() req: Request,
     @GetUserFromRequest() user: User,
-    @RealIP() ip: string,
+    @ClientIp() ip: string,
     @UserAgent() userAgent: string,
     @Body()
     body: { tt: TrackEnum; fbclid: string; additional: Record<string, any> }

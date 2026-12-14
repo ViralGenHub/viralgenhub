@@ -1,3 +1,10 @@
+import { Request, Response } from 'express';
+import {
+  abortMultipartUpload,
+  completeMultipartUpload,
+  createMultipartUpload,
+  prepareUploadParts,
+} from '@gitroom/nestjs-libraries/upload/r2.uploader';
 import { isAllowedUploadPath } from '@gitroom/helpers/utils/valid.url.path';
 import {
   BadRequestException,
@@ -5,15 +12,19 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpException,
   Param,
   Post,
   Put,
   Query,
+  Req,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { MediaQuotaGuard } from '@gitroom/nestjs-libraries/media-retention/media.quota.guard';
 import { streamUploadOptions } from '@gitroom/nestjs-libraries/upload/multer.stream.engine';
 import { omit } from 'lodash';
 import { ApiTags } from '@nestjs/swagger';
@@ -23,6 +34,7 @@ import { GetOAuthUserIdFromRequest } from '@gitroom/nestjs-libraries/user/oauth.
 import { Organization } from '@prisma/client';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
+import { IdempotencyService } from '@gitroom/nestjs-libraries/services/idempotency.service';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
@@ -77,10 +89,19 @@ export class PublicIntegrationsController {
     private _organizationService: OrganizationService,
     private _clippingService: ClippingService,
     private _subscriptionService: SubscriptionService,
-    private _earlyAccessService: EarlyAccessService
+    private _earlyAccessService: EarlyAccessService,
+    private _idempotencyService: IdempotencyService
   ) {}
 
+  // Library usage, so scripts (the Nebulight governor) can watch the quota
+  @Get('/media-usage')
+  async mediaUsage(@GetOrgFromRequest() org: Organization) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._mediaService.mediaUsage(org.id);
+  }
+
   @Post('/upload')
+  @UseGuards(MediaQuotaGuard)
   @UseInterceptors(FileInterceptor('file', streamUploadOptions()))
   async uploadSimple(
     @GetOrgFromRequest() org: Organization,
@@ -91,7 +112,107 @@ export class PublicIntegrationsController {
       throw new HttpException({ msg: 'No file provided' }, 400);
     }
 
-    return this._mediaService.saveFile(org.id, file.filename, file.path);
+    return this._mediaService.saveFile(
+      org.id,
+      file.filename,
+      file.path,
+      undefined,
+      file.size
+    );
+  }
+
+  // Large files (a film is 0.5-1 GB; Cloudflare refuses a proxied request body
+  // of about 100 MB with a 413): the file goes straight to the storage bucket in
+  // presigned parts and never passes through this host.
+  //   1. POST /upload-multipart/create  {fileName, size}      -> {uploadId, key, partSize}
+  //   2. POST /upload-multipart/parts   {key, uploadId, parts:[1..n]} -> {presignedUrls}
+  //      then PUT each slice of the file to its URL, keep every response ETag header
+  //   3. POST /upload-multipart/complete {key, uploadId, fileName, parts:[{PartNumber, ETag}]}
+  //      -> the media (same shape as /upload)
+  // Needs cloud storage (STORAGE_PROVIDER=cloudflare); local storage answers 400
+  // and /upload is the only route there.
+  private requireDirectStorage() {
+    if (process.env.STORAGE_PROVIDER !== 'cloudflare') {
+      throw new HttpException(
+        {
+          msg: 'Direct upload is not available on this server, use /upload',
+        },
+        400
+      );
+    }
+  }
+
+  @Post('/upload-multipart/create')
+  async multipartCreate(
+    @GetOrgFromRequest() org: Organization,
+    @Req() req: Request,
+    @Res() res: Response
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    this.requireDirectStorage();
+    const { fileName, size } = req.body || {};
+    // Library full: refused before any part is uploaded (413 + code)
+    await this._mediaService.assertCanStore(org.id, Number(size) || 0);
+    req.body = { file: { name: fileName, size }, fileHash: '' };
+    const created = await createMultipartUpload(req, res);
+    return created;
+  }
+
+  @Post('/upload-multipart/parts')
+  async multipartParts(
+    @GetOrgFromRequest() _org: Organization,
+    @Req() req: Request,
+    @Res() res: Response
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    this.requireDirectStorage();
+    const { key, uploadId, parts } = req.body || {};
+    req.body = {
+      partData: {
+        key,
+        uploadId,
+        parts: (Array.isArray(parts) ? parts : []).map((n: unknown) => ({
+          number: n,
+        })),
+      },
+    };
+    return prepareUploadParts(req, res);
+  }
+
+  @Post('/upload-multipart/complete')
+  async multipartComplete(
+    @GetOrgFromRequest() org: Organization,
+    @Req() req: Request,
+    @Res() res: Response
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    this.requireDirectStorage();
+    const fileName = req.body?.fileName;
+    const upload: any = await completeMultipartUpload(req, res);
+    // a rejected or failed completion has already answered with its own status
+    if (res.headersSent) {
+      return upload;
+    }
+    const name = String(upload.Location).split('/').pop();
+    const saved = await this._mediaService.saveUploadedFile(
+      org.id,
+      name,
+      upload.Location,
+      fileName || undefined,
+      res.locals?.uploadSize
+    );
+    return res.status(200).json(saved);
+  }
+
+  @Post('/upload-multipart/abort')
+  async multipartAbort(
+    @GetOrgFromRequest() _org: Organization,
+    @Req() req: Request,
+    @Res() res: Response
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    this.requireDirectStorage();
+    return abortMultipartUpload(req, res);
   }
 
   @Post('/upload-from-url')
@@ -137,9 +258,23 @@ export class PublicIntegrationsController {
   @CheckPolicies([AuthorizationActions.Create, Sections.POSTS_PER_MONTH])
   async createPost(
     @GetOrgFromRequest() org: Organization,
-    @Body() rawBody: any
+    @Body() rawBody: any,
+    @Headers('idempotency-key') idempotencyKey?: string,
+    @Res({ passthrough: true }) res?: Response
   ) {
     Sentry.metrics.count('public_api-request', 1);
+    const { result, replayed } = await this._idempotencyService.run(
+      org.id,
+      idempotencyKey,
+      () => this.createPostOnce(org, rawBody)
+    );
+    if (replayed) {
+      res?.setHeader('Idempotent-Replayed', 'true');
+    }
+    return result;
+  }
+
+  private async createPostOnce(org: Organization, rawBody: any) {
     const body = await this._postsService.mapTypeToPost(
       {
         ...rawBody,

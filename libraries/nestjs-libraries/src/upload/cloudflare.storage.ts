@@ -3,6 +3,8 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
+  HeadObjectCommand,
+  ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Upload } from '@aws-sdk/lib-storage';
@@ -249,6 +251,47 @@ class CloudflareStorage implements IUploadProvider {
         ContentType: contentType,
       })
     );
+  }
+
+  async sizeOf(filePath: string): Promise<number | undefined> {
+    const key = r2KeyFromUrl(filePath, {
+      CLOUDFLARE_BUCKET_URL: this._uploadUrl,
+    });
+    if (!key) {
+      return undefined;
+    }
+    try {
+      const head = await this._client.send(
+        new HeadObjectCommand({ Bucket: this._bucketName, Key: key })
+      );
+      return head.ContentLength;
+    } catch (err) {
+      if ((err as any)?.$metadata?.httpStatusCode === 404) {
+        return undefined;
+      }
+      throw err;
+    }
+  }
+
+  async listObjects(cursor: string | undefined, limit: number) {
+    const res = await this._client.send(
+      new ListObjectsV2Command({
+        Bucket: this._bucketName,
+        MaxKeys: limit,
+        ContinuationToken: cursor,
+      })
+    );
+    return {
+      objects: (res.Contents || [])
+        .filter((o) => !!o.Key)
+        .map((o) => ({
+          key: o.Key!,
+          url: `${this._uploadUrl}/${o.Key}`,
+          size: o.Size || 0,
+          modified: o.LastModified || new Date(),
+        })),
+      next: res.IsTruncated ? res.NextContinuationToken : undefined,
+    };
   }
 
   // Accepts either the public URL or the bare key. Files moved from local

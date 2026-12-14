@@ -304,6 +304,10 @@ export async function completeMultipartUpload(req: Request, res: Response) {
       return res.status(400).json({ message: 'File is too large.' });
     }
 
+    // read by the callers that save the media row, for the library quota
+    if (res.locals && typeof totalSize === 'number') {
+      res.locals.uploadSize = totalSize;
+    }
     response.Location =
       CLOUDFLARE_BUCKET_URL +
       '/' +

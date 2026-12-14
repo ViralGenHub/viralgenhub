@@ -9,6 +9,7 @@ import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { Button } from '@gitroom/react/form/button';
+import { awaitingApprovalBy } from '@gitroom/helpers/utils/platform.status';
 
 // A platform tile from /integrations/preview. Preview platforms are open to
 // testers (testerAccess), coming-soon platforms are open to nobody yet.
@@ -32,6 +33,9 @@ export const EarlyAccessBadges: FC<{
 }> = ({ item, requested, isMobile }) => {
   const t = useT();
   const waiting = item.waiting || 0;
+  // Waiting on the platform's own approval: say so, rather than "Preview" or
+  // "Coming soon", which read as if we were still building it.
+  const awaiting = awaitingApprovalBy(item.identifier);
   return (
     <>
       <div
@@ -41,7 +45,13 @@ export const EarlyAccessBadges: FC<{
         )}
         data-tooltip-id="tooltip"
         data-tooltip-content={
-          item.comingSoon
+          awaiting
+            ? t(
+                'vgh_awaiting_tooltip',
+                'We are waiting for {{platform}} to approve our app. Request early access and we will tell you the day it opens',
+                { platform: awaiting }
+              )
+            : item.comingSoon
             ? t(
                 'vgh_coming_soon_tooltip',
                 'Not available yet. Join the waitlist and we will email you when it goes live'
@@ -52,7 +62,9 @@ export const EarlyAccessBadges: FC<{
               )
         }
       >
-        {item.comingSoon
+        {awaiting
+          ? t('vgh_awaiting_approval', 'Awaiting approval')
+          : item.comingSoon
           ? t('vgh_coming_soon', 'Coming soon')
           : t('vgh_preview_testers', 'Preview · testers')}
       </div>

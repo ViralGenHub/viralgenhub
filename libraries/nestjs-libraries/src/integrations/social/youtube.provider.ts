@@ -1,4 +1,9 @@
 import {
+  MediaRangeError,
+  readMediaRange,
+  readMediaSize,
+} from '@gitroom/nestjs-libraries/upload/media.range.reader';
+import {
   AnalyticsData,
   AuthTokenDetails,
   PendingCheckResponse,
@@ -25,6 +30,12 @@ import { createReadStream, statSync } from 'fs';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import { setHeartbeatDetails } from '@gitroom/nestjs-libraries/temporal/temporal.heartbeat';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
+import {
+  checkYoutubeUpload,
+  recordYoutubeUsage,
+  youtubeQuotaConfig,
+} from '@gitroom/nestjs-libraries/integrations/social/youtube.quota';
 
 const clientAndYoutube = () => {
   const client = new google.auth.OAuth2({
@@ -54,6 +65,11 @@ const clientAndYoutube = () => {
   return { client, youtube, oauth2, youtubeAnalytics };
 };
 
+// commentThreads.insert / comments.insert cost 50 units each
+const YOUTUBE_COMMENT_UNITS = 50;
+export const YOUTUBE_COMMENT_SCOPE =
+  'https://www.googleapis.com/auth/youtube.force-ssl';
+
 @Rules('YouTube must have on video attachment, it cannot be empty')
 export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 200; // YouTube has strict upload quotas
@@ -72,6 +88,13 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     'https://www.googleapis.com/auth/youtube.readonly',
     'https://www.googleapis.com/auth/youtube.upload',
     'https://www.googleapis.com/auth/yt-analytics.readonly',
+    // First comment (commentThreads.insert) needs youtube.force-ssl. It is a
+    // sensitive scope Google must have approved for this app, so it is only
+    // requested once YOUTUBE_FIRST_COMMENT=true; channels connected before
+    // that have to reconnect to grant it.
+    ...(process.env.YOUTUBE_FIRST_COMMENT === 'true'
+      ? [YOUTUBE_COMMENT_SCOPE]
+      : []),
   ];
 
   editor = 'normal' as const;
@@ -444,7 +467,38 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   // always be asked whether the video was created (the "unknown outcome" cure).
   // ---------------------------------------------------------------------------
   // YouTube requires chunk sizes to be a multiple of 256KB (except the last).
-  private static readonly YOUTUBE_CHUNK_SIZE = 8 * 1024 * 1024;
+  private static readonly YOUTUBE_CHUNK_ALIGN = 256 * 1024;
+  // 8 MB by default, YOUTUBE_CHUNK_MB overrides it (rounded down to a multiple
+  // of 256 KB, never below 1 MB or above 64 MB). Each chunk is read into memory
+  // whole, checked byte for byte and only then sent, so it can also be re-sent.
+  private static get YOUTUBE_CHUNK_SIZE() {
+    const mb = Number(process.env.YOUTUBE_CHUNK_MB);
+    const bytes =
+      Number.isFinite(mb) && mb > 0
+        ? Math.min(64, Math.max(1, mb)) * 1024 * 1024
+        : 8 * 1024 * 1024;
+    return (
+      Math.floor(bytes / YoutubeProvider.YOUTUBE_CHUNK_ALIGN) *
+      YoutubeProvider.YOUTUBE_CHUNK_ALIGN
+    );
+  }
+
+  // Last byte (inclusive) of the next chunk that starts at `from`. Every chunk
+  // but the last must be a multiple of 256 KB long: when Google committed an
+  // offset that is not aligned (it reports what it kept), the chunk end is
+  // pulled back so the chunk LENGTH is still a multiple, and the final chunk
+  // simply runs to the end of the file.
+  static youtubeChunkEnd(from: number, videoSize: number) {
+    const align = YoutubeProvider.YOUTUBE_CHUNK_ALIGN;
+    const size = YoutubeProvider.YOUTUBE_CHUNK_SIZE;
+    let stop = Math.min(from + size, videoSize);
+    if (stop < videoSize) {
+      const length = stop - from;
+      const aligned = length - (length % align);
+      stop = from + (aligned > 0 ? aligned : align);
+    }
+    return stop - 1;
+  }
   // Keep each upload batch well below the 10-minute activity timeout, the
   // workflow calls finalizePost again for the remaining bytes.
   private static readonly YOUTUBE_UPLOAD_BATCH_MS = 4 * 60 * 1000;
@@ -454,63 +508,60 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   private async youtubeMediaSize(media: string): Promise<number> {
     const path = localUploadPath(media) || media;
     if (path.indexOf('http') === 0) {
-      // the media path is user-influenced, keep the SSRF-safe dispatcher that
-      // this.fetch applies to every other outbound request. identity encoding
-      // so content-length matches the bytes a later GET actually streams
-      // (fetch transparently decompresses encoded bodies).
+      // our own R2 bucket is asked through the S3 API, anything else with a
+      // validated HEAD (identity encoding, retried)
       setHeartbeatDetails(`youtube: media size ${stripQuery(path)}`);
-      const head = await fetch(path, {
-        method: 'HEAD',
-        headers: { 'accept-encoding': 'identity' },
-        dispatcher: getSsrfSafeDispatcher(),
-      } as any);
-      const length = head.headers.get('content-length');
-      if (!length) {
-        throw new BadBody(
-          this.identifier,
-          '{}',
-          '{}',
-          'Could not determine the video size for the YouTube upload'
-        );
+      try {
+        return await readMediaSize(path);
+      } catch (err) {
+        if (err instanceof MediaRangeError) {
+          throw new BadBody(
+            this.identifier,
+            '{}',
+            '{}',
+            `Could not determine the video size for the YouTube upload: ${err.message}`
+          );
+        }
+        throw err;
       }
-      return Number(length);
     }
 
     return statSync(this.localMediaPath(path, this.identifier)).size;
   }
 
-  // Returns a streaming body for the [start, end] byte range of the media so we
-  // never hold the whole file in memory: a ranged GET for remote URLs, a ranged
-  // read stream for local files.
-  private async youtubeChunkStream(media: string, start: number, end: number) {
+  // Returns the [start, end] byte range of the media. Remote files come from
+  // R2 directly (S3 GetObject with a Range) or, for any other URL, a validated
+  // and retried Range GET: 206, matching Content-Range, exact byte count. The
+  // old code accepted only a 206 from the public CDN URL, and Cloudflare answers
+  // 200 (whole file) for objects too big for its cache, so a 570 MB film failed
+  // with "did not return the requested byte range". Local files are a ranged
+  // read stream.
+  private async youtubeChunkStream(
+    media: string,
+    start: number,
+    end: number,
+    videoSize?: number
+  ) {
     const path = localUploadPath(media) || media;
     if (path.indexOf('http') === 0) {
-      // identity encoding so the store keeps content-length and can answer
-      // with the requested range: a transformed (compressed) response loses
-      // its length, and a length-less object is answered with the full body.
       setHeartbeatDetails(
         `youtube: read media ${start}-${end} ${stripQuery(path)}`
       );
-      const response = await fetch(path, {
-        headers: {
-          Range: `bytes=${start}-${end}`,
-          'accept-encoding': 'identity',
-        },
-        dispatcher: getSsrfSafeDispatcher(),
-      } as any);
-
-      // A store that ignores Range (200 with the full file) or answers with an
-      // error page would corrupt the upload at this offset.
-      if (response.status !== 206) {
-        throw new BadBody(
-          this.identifier,
-          '{}',
-          '{}',
-          'The media storage did not return the requested byte range, please try again'
-        );
+      try {
+        return await readMediaRange(path, start, end, { total: videoSize });
+      } catch (err) {
+        if (err instanceof MediaRangeError) {
+          // retried already. A transient failure (storage hiccup, stall) is a
+          // plain error: the workflow probes the session and resumes from the
+          // committed offset. A permanent one (200 for a range, 404, 416)
+          // fails the post with the real reason.
+          if (err.retryable) {
+            throw new Error(err.message);
+          }
+          throw new BadBody(this.identifier, '{}', '{}', err.message);
+        }
+        throw err;
       }
-
-      return response.body;
     }
 
     return createReadStream(this.localMediaPath(path, this.identifier), {
@@ -585,6 +636,26 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     integration: Integration
   ): Promise<PostResponse[]> {
     const [firstPost, ...comments] = postDetails;
+
+    // Daily quota meter (grant of 7 Dec 2026): refuse BEFORE any upload starts,
+    // with a plain message, so a full day never produces a half-done upload.
+    const quotaOrg = (integration as any)?.organizationId as string | undefined;
+    if (quotaOrg) {
+      const exempt = (process.env.YT_EXEMPT_ORGS || '')
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .includes(quotaOrg);
+      const decision = await checkYoutubeUpload(ioRedis as any, quotaOrg, exempt);
+      if (!decision.ok) {
+        throw new BadBody(
+          this.identifier,
+          '{}',
+          '{}',
+          (decision as { message: string }).message
+        );
+      }
+    }
 
     const { settings }: { settings: YoutubeSettingsDto } = firstPost;
     const path = firstPost?.media?.[0]?.path!;
@@ -711,6 +782,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     integration: Integration
   ): Promise<PendingCheckResponse> {
     let videoId = pendingData.videoId;
+    const alreadyCounted = !!pendingData.videoId;
 
     if (!videoId) {
       // ask the session for the truth before sending anything - a previous
@@ -735,15 +807,15 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
             };
           }
 
-          const end =
-            Math.min(
-              uploaded + YoutubeProvider.YOUTUBE_CHUNK_SIZE,
-              pendingData.videoSize
-            ) - 1;
+          const end = YoutubeProvider.youtubeChunkEnd(
+            uploaded,
+            pendingData.videoSize
+          );
           const body = await this.youtubeChunkStream(
             pendingData.path,
             uploaded,
-            end
+            end,
+            pendingData.videoSize
           );
 
           setHeartbeatDetails('youtube: upload chunk to google');
@@ -816,6 +888,21 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
         }
       } else {
         videoId = probe.videoId;
+      }
+    }
+
+    // the video exists now: count it (once) against today's YouTube quota
+    if (!alreadyCounted) {
+      const org = (integration as any)?.organizationId as string | undefined;
+      const q = youtubeQuotaConfig();
+      const usage = await recordYoutubeUsage(ioRedis as any, org || 'unknown', {
+        uploads: 1,
+        units: q.uploadUnits + (pendingData.thumbnail ? q.thumbnailUnits : 0),
+      });
+      if (usage.alert) {
+        console.warn(
+          `[youtube-quota] ALERT: ${usage.uploads}/${q.dailyUploads} uploads, ${usage.units}/${q.dailyUnits} units used today (Pacific day)`
+        );
       }
     }
 
@@ -907,6 +994,101 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
 
       pendingData = finalize.pendingData;
     }
+  }
+
+  // The post's second `value` item (and any after it) is published as a comment
+  // by the channel under the video, like Meta, Threads and Bluesky do. The first
+  // one is a top-level comment (commentThreads.insert), later ones reply to the
+  // one before it (comments.insert). Each call costs 50 quota units; nothing is
+  // sent when the post has no second item, so it is opt-in per post.
+  async comment(
+    id: string,
+    postId: string,
+    lastCommentId: string | undefined,
+    accessToken: string,
+    postDetails: PostDetails[],
+    integration: Integration
+  ): Promise<PostResponse[]> {
+    const [commentPost] = postDetails;
+    const text = (commentPost.message || '').trim().slice(0, 10000);
+    if (!text) {
+      throw new BadBody(
+        this.identifier,
+        '{}',
+        '{}',
+        'The YouTube comment is empty'
+      );
+    }
+
+    const reply = !!lastCommentId;
+    const url = reply
+      ? 'https://www.googleapis.com/youtube/v3/comments?part=snippet'
+      : 'https://www.googleapis.com/youtube/v3/commentThreads?part=snippet';
+    const body = reply
+      ? { snippet: { parentId: lastCommentId, textOriginal: text } }
+      : {
+          snippet: {
+            videoId: postId,
+            topLevelComment: { snippet: { textOriginal: text } },
+          },
+        };
+
+    let response: Response;
+    try {
+      response = await this.fetch(
+        url,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        },
+        this.identifier,
+        0,
+        false,
+        'YouTube comment'
+      );
+    } catch (err) {
+      let details = '';
+      try {
+        details = JSON.stringify((err as any)?.details ?? []);
+      } catch {
+        details = '';
+      }
+      const raw = String((err as any)?.message ?? '') + details;
+      if (
+        raw.includes('insufficientPermissions') ||
+        raw.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT') ||
+        raw.includes('insufficient authentication scopes')
+      ) {
+        throw new BadBody(
+          this.identifier,
+          raw,
+          '{}',
+          'The video was published, but this channel has not allowed comments yet: reconnect the YouTube channel (Add channel > YouTube) and tick the permission to manage your YouTube account, then post the comment again'
+        );
+      }
+      throw err;
+    }
+
+    const json = (await response.json()) as { id?: string };
+    const quotaOrg = (integration as any)?.organizationId as string | undefined;
+    await recordYoutubeUsage(ioRedis as any, quotaOrg || 'unknown', {
+      units: YOUTUBE_COMMENT_UNITS,
+    });
+
+    return [
+      {
+        id: commentPost.id,
+        postId: json.id || '',
+        status: 'completed',
+        releaseURL: `https://www.youtube.com/watch?v=${postId}${
+          json.id ? `&lc=${json.id}` : ''
+        }`,
+      },
+    ];
   }
 
   async analytics(

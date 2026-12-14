@@ -11,6 +11,7 @@ import { PreviewCommentsProvider } from '@gitroom/frontend/components/preview/pr
 import { PostContentClient } from '@gitroom/frontend/components/preview/post.content.client';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
+import { expiredNoteFor } from '@gitroom/nestjs-libraries/media-retention/media.copy';
 import { VideoOrImage } from '@gitroom/react/helpers/video.or.image';
 import { CopyClient } from '@gitroom/frontend/components/preview/copy.client';
 import { getT } from '@gitroom/react/translation/get.translation.service.backend';
@@ -165,6 +166,11 @@ export default async function Auth(
                                 isContain={true}
                                 src={p.path}
                                 autoplay={true}
+                                expiredNote={
+                                  (p as any).expired
+                                    ? expiredNoteFor((p as any).expired)
+                                    : undefined
+                                }
                               />
                             </div>
                           ))}

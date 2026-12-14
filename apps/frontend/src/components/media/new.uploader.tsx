@@ -16,6 +16,10 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useLaunchStore } from '@gitroom/frontend/components/new-launch/store';
 import { uniqBy } from 'lodash';
+import {
+  quotaFullMessage,
+  quotaWouldExceedMessage,
+} from '@gitroom/nestjs-libraries/media-retention/media.copy';
 
 export class CompressionWrapper<M = any, B = any> extends Compressor<any, any> {
   override async prepareUpload(fileIDs: string[]) {
@@ -180,6 +184,42 @@ export function useUppyUploader(props: {
       });
     });
 
+    // Library full: say so BEFORE any bytes move. The server refuses too
+    // (413, MEDIA_QUOTA_EXCEEDED), this only saves the transfer and shows the
+    // same wording. A failed usage lookup never blocks an upload.
+    uppy2.addPreProcessor(async (fileIDs) => {
+      let usage: { usedBytes: number; quotaBytes: number } | undefined;
+      try {
+        const res = await fetch('/media/usage');
+        usage = res.ok ? await res.json() : undefined;
+      } catch (err) {
+        return;
+      }
+      if (!usage) {
+        return;
+      }
+      const incoming = uppy2
+        .getFiles()
+        .filter((f) => fileIDs.includes(f.id))
+        .reduce((total, f) => total + (f.size || 0), 0);
+      if (
+        usage.usedBytes < usage.quotaBytes &&
+        usage.usedBytes + incoming <= usage.quotaBytes
+      ) {
+        return;
+      }
+      const message =
+        usage.usedBytes < usage.quotaBytes
+          ? quotaWouldExceedMessage(usage.usedBytes, usage.quotaBytes, incoming)
+          : quotaFullMessage(usage.usedBytes, usage.quotaBytes);
+      uppy2.info(message, 'error', 10000);
+      toast.show(message, 'warning');
+      for (const id of fileIDs) {
+        uppy2.removeFile(id);
+      }
+      throw new Error(message);
+    });
+
     // The normalizer takes precedence over Transloadit, so both can stay
     // configured and turning the normalizer off falls back to Transloadit
     const useTransloadit = !mediaProcessing && transloadit.length > 0;
@@ -230,6 +270,13 @@ export function useUppyUploader(props: {
       setLocked(false);
       props.onEnd();
       fileOrderIndex = 0;
+    });
+    uppy2.on('upload-error', (_file, _error, response: any) => {
+      // the server's own refusal (local storage uploads, or a race) in its words
+      const body = response?.body;
+      if (body?.code === 'MEDIA_QUOTA_EXCEEDED' && body?.message) {
+        toast.show(body.message, 'warning');
+      }
     });
     uppy2.on('upload-start', () => {
       props.onStart();

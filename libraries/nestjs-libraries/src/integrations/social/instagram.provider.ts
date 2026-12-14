@@ -464,7 +464,13 @@ export class InstagramProvider
           `${process.env.FRONTEND_URL}/integrations/social/instagram`
         )}` +
         `&state=${state}` +
-        `&scope=${encodeURIComponent(this.scopes.join(','))}`,
+        // Unified login: a Facebook Login for Business configuration carries
+        // the permissions, so config_id replaces scope. Unset = the old scope login.
+        (process.env.INSTAGRAM_LOGIN_CONFIG_ID
+          ? `&config_id=${encodeURIComponent(
+              process.env.INSTAGRAM_LOGIN_CONFIG_ID
+            )}&response_type=code&override_default_response_type=true`
+          : `&scope=${encodeURIComponent(this.scopes.join(','))}`),
       codeVerifier: makeSecureId(10),
       state,
     };

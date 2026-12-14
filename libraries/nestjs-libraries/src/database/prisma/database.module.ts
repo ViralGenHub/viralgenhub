@@ -1,5 +1,10 @@
 import { Global, Module } from '@nestjs/common';
+import { MediaRetentionRepository } from '@gitroom/nestjs-libraries/media-retention/media.retention.repository';
+import { MediaRetentionService } from '@gitroom/nestjs-libraries/media-retention/media.retention.service';
+import { MediaQuotaGuard } from '@gitroom/nestjs-libraries/media-retention/media.quota.guard';
 import { PrismaRepository, PrismaService, PrismaTransaction } from './prisma.service';
+import { OverviewService } from '@gitroom/nestjs-libraries/database/prisma/organizations/overview.service';
+import { OverviewRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/overview.repository';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
@@ -9,6 +14,7 @@ import { SubscriptionRepository } from '@gitroom/nestjs-libraries/database/prism
 import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { IntegrationRepository } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.repository';
+import { IdempotencyService } from '@gitroom/nestjs-libraries/services/idempotency.service';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { PostsRepository } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.repository';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
@@ -35,6 +41,9 @@ import { SignatureRepository } from '@gitroom/nestjs-libraries/database/prisma/s
 import { SignatureService } from '@gitroom/nestjs-libraries/database/prisma/signatures/signature.service';
 import { AutopostRepository } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.repository';
 import { AutopostService } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.service';
+import { IdeaRepository } from '@gitroom/nestjs-libraries/database/prisma/ideas/idea.repository';
+import { IdeaService } from '@gitroom/nestjs-libraries/database/prisma/ideas/idea.service';
+import { EngineFeatures } from '@gitroom/nestjs-libraries/services/engine.features';
 import { SetsService } from '@gitroom/nestjs-libraries/database/prisma/sets/sets.service';
 import { SetsRepository } from '@gitroom/nestjs-libraries/database/prisma/sets/sets.repository';
 import { ThirdPartyRepository } from '@gitroom/nestjs-libraries/database/prisma/third-party/third-party.repository';
@@ -51,10 +60,16 @@ import { ErrorsService } from '@gitroom/nestjs-libraries/database/prisma/errors/
 import { AdminStatsRepository } from '@gitroom/nestjs-libraries/database/prisma/admin-stats/admin-stats.repository';
 import { AdminSettingsService } from '@gitroom/nestjs-libraries/database/prisma/admin-settings/admin-settings.service';
 import { AdminStatsService } from '@gitroom/nestjs-libraries/database/prisma/admin-stats/admin-stats.service';
+import { AdminInsightsRepository } from '@gitroom/nestjs-libraries/database/prisma/admin-insights/admin-insights.repository';
+import { AdminInsightsService } from '@gitroom/nestjs-libraries/database/prisma/admin-insights/admin-insights.service';
+import { NewAccountGateService } from '@gitroom/nestjs-libraries/database/prisma/admin-insights/new-account-gate.service';
 import { AccountPurgeRepository } from '@gitroom/nestjs-libraries/database/prisma/account-purge/account-purge.repository';
 import { AccountPurgeService } from '@gitroom/nestjs-libraries/database/prisma/account-purge/account-purge.service';
 import { EarlyAccessRepository } from '@gitroom/nestjs-libraries/database/prisma/early-access/early.access.repository';
 import { EarlyAccessService } from '@gitroom/nestjs-libraries/database/prisma/early-access/early.access.service';
+import { OutcomesRepository } from '@gitroom/nestjs-libraries/database/prisma/outcomes/outcomes.repository';
+import { OutcomesService } from '@gitroom/nestjs-libraries/database/prisma/outcomes/outcomes.service';
+import { FollowupsService } from '@gitroom/nestjs-libraries/database/prisma/outcomes/followups.service';
 
 @Global()
 @Module({
@@ -68,6 +83,8 @@ import { EarlyAccessService } from '@gitroom/nestjs-libraries/database/prisma/ea
     UsersRepository,
     OrganizationService,
     OrganizationRepository,
+    OverviewService,
+    OverviewRepository,
     SubscriptionService,
     SubscriptionRepository,
     NotificationService,
@@ -77,6 +94,7 @@ import { EarlyAccessService } from '@gitroom/nestjs-libraries/database/prisma/ea
     IntegrationService,
     IntegrationRepository,
     PostsService,
+    IdempotencyService,
     PostsRepository,
     StripeService,
     PaymentService,
@@ -103,6 +121,9 @@ import { EarlyAccessService } from '@gitroom/nestjs-libraries/database/prisma/ea
     ShortLinkService,
     SetsService,
     SetsRepository,
+    IdeaRepository,
+    IdeaService,
+    EngineFeatures,
     ThirdPartyRepository,
     ThirdPartyService,
     OAuthRepository,
@@ -117,8 +138,17 @@ import { EarlyAccessService } from '@gitroom/nestjs-libraries/database/prisma/ea
     AdminSettingsService,
     AccountPurgeRepository,
     AccountPurgeService,
+    MediaRetentionRepository,
+    MediaRetentionService,
+    MediaQuotaGuard,
+    NewAccountGateService,
+    AdminInsightsRepository,
+    AdminInsightsService,
     EarlyAccessRepository,
     EarlyAccessService,
+    OutcomesRepository,
+    OutcomesService,
+    FollowupsService,
   ],
   get exports() {
     return this.providers;

@@ -1,5 +1,6 @@
 import {
   IsDefined,
+  IsIn,
   IsNumber,
   IsOptional,
   IsString,
@@ -33,4 +34,15 @@ export class MediaDto {
   @IsOptional()
   @IsNumber()
   thumbnailTimestamp?: number;
+
+  // Set by the media retention worker when the file was removed (30 days after
+  // its last published use, or by the user): `path` then holds the small
+  // thumbnail. Kept here so saving an old post does not strip the flag.
+  @IsOptional()
+  @IsIn(['expired', 'removed'])
+  expired?: 'expired' | 'removed';
+
+  @IsOptional()
+  @IsString()
+  expiredPath?: string;
 }

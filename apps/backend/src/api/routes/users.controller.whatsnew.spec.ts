@@ -42,6 +42,7 @@ describe('UsersController.setWhatsNewSeen', () => {
       {} as any,
       {} as any,
       users,
+      {} as any,
       {} as any
     );
     return { controller, users };

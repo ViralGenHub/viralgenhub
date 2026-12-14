@@ -11,6 +11,8 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
+import { TurnstileGuard } from '@gitroom/nestjs-libraries/security/turnstile.guard';
+import { DisposableEmailGuard } from '@gitroom/nestjs-libraries/security/disposable-email.guard';
 import { Response, Request } from 'express';
 
 import { CreateOrgUserDto } from '@gitroom/nestjs-libraries/dtos/auth/create.org.user.dto';
@@ -23,7 +25,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { getCookieUrlFromDomain } from '@gitroom/helpers/subdomain/subdomain.management';
 import { setAuth } from '@gitroom/backend/services/auth/auth.middleware';
 import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
-import { RealIP } from 'nestjs-real-ip';
+import { ClientIp } from '@gitroom/nestjs-libraries/user/client.ip';
 import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
 import { Provider } from '@prisma/client';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
@@ -46,14 +48,14 @@ export class AuthController {
   }
 
   // sign-up abuse: 5 accounts an hour per address
-  @UseGuards(ThrottlerRealIpGuard)
+  @UseGuards(ThrottlerRealIpGuard, DisposableEmailGuard, TurnstileGuard)
   @Throttle({ default: { limit: 5, ttl: 3600000 } })
   @Post('/register')
   async register(
     @Req() req: Request,
     @Body() body: CreateOrgUserDto,
     @Res({ passthrough: false }) response: Response,
-    @RealIP() ip: string,
+    @ClientIp() ip: string,
     @UserAgent() userAgent: string
   ) {
     try {
@@ -109,14 +111,14 @@ export class AuthController {
   }
 
   // credential stuffing: 10 attempts per 15 minutes per address
-  @UseGuards(ThrottlerRealIpGuard)
+  @UseGuards(ThrottlerRealIpGuard, TurnstileGuard)
   @Throttle({ default: { limit: 10, ttl: 900000 } })
   @Post('/login')
   async login(
     @Req() req: Request,
     @Body() body: LoginUserDto,
     @Res({ passthrough: false }) response: Response,
-    @RealIP() ip: string,
+    @ClientIp() ip: string,
     @UserAgent() userAgent: string
   ) {
     try {

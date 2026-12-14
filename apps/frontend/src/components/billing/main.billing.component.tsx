@@ -18,6 +18,7 @@ import {
   formatPrice,
   SOLD_TIERS,
   planTagline,
+  isInHouseTier,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { FAQComponent } from '@gitroom/frontend/components/billing/faq.component';
 import { BillingSell } from '@gitroom/frontend/components/billing/sell.billing';
@@ -999,6 +1000,20 @@ export const MainBillingComponent: FC<{
   if (user?.isLifetime) {
     router.replace('/');
     return null;
+  }
+  // In-house workspaces are not sold: no plan cards, no upgrade prompts.
+  if (isInHouseTier(subscription?.subscriptionTier)) {
+    return (
+      <div className="flex flex-col gap-[8px] rounded-[8px] bg-newBgColorInner p-[24px]">
+        <div className="text-[20px]">{t('plans', 'Plans')}</div>
+        <div className="text-[14px] opacity-70">
+          {t(
+            'billing_inhouse_plan',
+            'This workspace is on the In-house plan. It is not sold and has nothing to upgrade.'
+          )}
+        </div>
+      </div>
+    );
   }
   if (subscription?.platform && subscription.platform !== 'web') {
     return (
