@@ -1,3 +1,5 @@
+import { platformName } from '../../launches/platform.name';
+
 // Pure display rules for an idea card (no React), kept apart so they can be
 // tested. Honest-claims rules: odds always carry n, thin history shows no
 // percentage, a missing number shows a reason and never 0.
@@ -43,34 +45,8 @@ export type IdeaItem = {
 // below this many past cases we show no percentage
 export const MIN_ODDS_N = 5;
 
-const PLATFORM_NAMES: Record<string, string> = {
-  youtube: 'YouTube',
-  tiktok: 'TikTok',
-  instagram: 'Instagram',
-  facebook: 'Facebook',
-  threads: 'Threads',
-  x: 'X',
-  bluesky: 'Bluesky',
-  linkedin: 'LinkedIn',
-  'linkedin-page': 'LinkedIn Page',
-  pinterest: 'Pinterest',
-  mastodon: 'Mastodon',
-  'instagram-standalone': 'Instagram',
-  'tiktok-business': 'TikTok Business',
-  telegram: 'Telegram',
-  discord: 'Discord',
-  slack: 'Slack',
-  reddit: 'Reddit',
-  tumblr: 'Tumblr',
-  lemmy: 'Lemmy',
-  gmb: 'Google Business',
-  wordpress: 'WordPress',
-  devto: 'Dev.to',
-};
-
-export const platformName = (p: string) =>
-  PLATFORM_NAMES[(p || '').toLowerCase()] ||
-  (p ? p.charAt(0).toUpperCase() + p.slice(1) : '');
+// kept here so existing imports keep working
+export { platformName };
 
 export const oddsView = (t: IdeaTarget) => {
   const thin = t.transferProb === null || t.transferProb === undefined || t.n < MIN_ODDS_N;

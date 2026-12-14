@@ -10,8 +10,7 @@ import {
   useResultWins,
 } from '@gitroom/frontend/components/engine/results/use.results';
 import { ResultsTable } from '@gitroom/frontend/components/engine/results/results.table';
-import { channelLabel } from '@gitroom/frontend/components/engine/results/results.format';
-import { platformName } from '@gitroom/frontend/components/engine/ideas/idea.view';
+import { ChannelFilterDropdown } from '@gitroom/frontend/components/launches/channel.filter';
 import { OwnWinCard } from '@gitroom/frontend/components/engine/results/own.win.card';
 
 const PERIODS = [7, 30, 90];
@@ -31,21 +30,13 @@ export const ResultsPage: FC = () => {
   return (
     <div className="flex flex-1 flex-col gap-[16px] rounded-[12px] bg-newBgColorInner p-[20px]">
       <div className="grid grid-cols-2 items-end gap-[12px] md:flex md:justify-end md:gap-[16px]">
-        <Select
+        <ChannelFilterDropdown
+          variant="field"
           label={t('results_col_channel', 'Channel')}
-          name="channel"
-          disableForm
-          hideErrors
+          integrations={integrations || []}
           value={integrationId}
-          onChange={(e) => setIntegrationId(e.target.value)}
-        >
-          <option value="">{t('results_filter_all', 'All')}</option>
-          {(integrations || []).map((i: any) => (
-            <option key={i.id} value={i.id}>
-              {channelLabel(i.name, platformName(i.identifier))}
-            </option>
-          ))}
-        </Select>
+          onChange={setIntegrationId}
+        />
         <Select
           label={t('results_filter_period', 'Period')}
           name="period"

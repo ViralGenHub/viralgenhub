@@ -8,18 +8,10 @@ import { useExistingData } from '@gitroom/frontend/components/launches/helpers/u
 import ImageWithFallback from '@gitroom/react/helpers/image.with.fallback';
 import { Check } from '@gitroom/frontend/components/launches/tags.component';
 import { Integrations } from '@gitroom/frontend/components/launches/calendar.context';
-import { PlatformIcon } from '@gitroom/frontend/components/launches/platform.icon';
-
-const PlatformBadge: FC<{ integration: Integrations }> = ({ integration }) => {
-  return (
-    <PlatformIcon
-      identifier={integration.identifier}
-      size={16}
-      className="rounded-[4px] absolute z-10 bottom-0 -end-[5px] min-w-[16px] min-h-[16px]"
-      alt={integration.identifier}
-    />
-  );
-};
+import {
+  ChannelRow,
+  PlatformBadge,
+} from '@gitroom/frontend/components/launches/channel.row';
 
 // a channel row with a checkbox, for the phone sheets
 export const IntegrationListRow: FC<{
@@ -28,26 +20,12 @@ export const IntegrationListRow: FC<{
   onClick: () => void;
 }> = ({ integration, selected, onClick }) => {
   return (
-    <div
+    <ChannelRow
+      integration={integration}
+      selected={selected}
       onClick={onClick}
-      className="flex items-center gap-[12px] py-[8px] cursor-pointer select-none"
-    >
-      <div className="relative">
-        <ImageWithFallback
-          fallbackSrc="/no-picture.jpg"
-          src={integration.picture || '/no-picture.jpg'}
-          className="rounded-[8px] min-w-[40px] min-h-[40px]"
-          alt={integration.identifier}
-          width={40}
-          height={40}
-        />
-        <PlatformBadge integration={integration} />
-      </div>
-      <div className="flex-1 min-w-0 truncate text-[14px] font-[600]">
-        {integration.name}
-      </div>
-      <Check onChange={() => {}} value={selected} />
-    </div>
+      trailing={<Check onChange={() => {}} value={selected} />}
+    />
   );
 };
 
@@ -158,7 +136,7 @@ export const PicksSocialsComponent: FC<{
                     width={42}
                     height={42}
                   />
-                  <PlatformBadge integration={integration} />
+                  <PlatformBadge identifier={integration.identifier} />
                 </div>
               </div>
             ))}
