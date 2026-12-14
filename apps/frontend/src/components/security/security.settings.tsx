@@ -199,6 +199,7 @@ const Totp: FC<{ status: any; reload: () => void }> = ({ status, reload }) => {
             {t('sec_totp_on', 'On since {{date}}. Recovery codes left: {{n}}.', {
               date: when(status.enabledAt),
               n: status.recoveryCodesLeft,
+              interpolation: { escapeValue: false },
             })}
           </div>
           {!disabling ? (
@@ -354,9 +355,9 @@ const Passkeys: FC<{ status: any; reload: () => void }> = ({ status, reload }) =
             <div>
               <div className="font-[600]">{p.name}</div>
               <div className="text-[12px] text-textItemBlur">
-                {t('sec_added', 'Added {{date}}', { date: when(p.createdAt) })}
+                {t('sec_added', 'Added {{date}}', { date: when(p.createdAt), interpolation: { escapeValue: false } })}
                 {p.lastUsedAt
-                  ? ' · ' + t('sec_last_used', 'Last used {{date}}', { date: when(p.lastUsedAt) })
+                  ? ' · ' + t('sec_last_used', 'Last used {{date}}', { date: when(p.lastUsedAt), interpolation: { escapeValue: false } })
                   : ''}
               </div>
             </div>
@@ -433,9 +434,9 @@ const Sessions: FC = () => {
               </div>
               <div className="text-[12px] text-textItemBlur">
                 {s.country ? s.country + ' · ' : ''}
-                {t('sec_signed_in', 'Signed in {{date}}', { date: when(s.createdAt) })}
+                {t('sec_signed_in', 'Signed in {{date}}', { date: when(s.createdAt), interpolation: { escapeValue: false } })}
                 {' · '}
-                {t('sec_last_active', 'Last active {{date}}', { date: when(s.lastSeenAt) })}
+                {t('sec_last_active', 'Last active {{date}}', { date: when(s.lastSeenAt), interpolation: { escapeValue: false } })}
               </div>
             </div>
             {!s.current && (
@@ -486,6 +487,7 @@ const Workspace: FC<{ status: any; reload: () => void }> = ({ status, reload }) 
           {on
             ? t('sec_workspace_on', 'Required since {{date}}', {
                 date: when(status.workspace.requireTwoFactorSince),
+                interpolation: { escapeValue: false },
               })
             : t('sec_workspace_off', 'Not required')}
         </span>
