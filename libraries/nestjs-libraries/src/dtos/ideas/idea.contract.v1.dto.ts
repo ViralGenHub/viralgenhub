@@ -1,6 +1,7 @@
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsDateString,
   IsDefined,
   IsIn,
@@ -41,6 +42,57 @@ export const IDEA_CONTRACT_STATUSES = [
 
 const HTTP_URL = /^https?:\/\/[^\s]+$/i;
 
+// Contract v1.1 media fields. Hosts are allow-listed so an engine bug or a bad
+// feed can never make the app iframe or hot-link an arbitrary site.
+const EMBED_HOSTS = [
+  'youtube.com',
+  'www.youtube-nocookie.com',
+  'tiktok.com',
+  'instagram.com',
+  'threads.net',
+  'bsky.app',
+];
+const THUMB_HOST_RULES: RegExp[] = [
+  /^i\.ytimg\.com$/,
+  /^([a-z0-9-]+\.)*tiktokcdn[a-z0-9-]*\.com$/,
+  /^([a-z0-9-]+\.)*cdninstagram\.com$/,
+  /^([a-z0-9-]+\.)*fbcdn\.net$/,
+  /^cdn\.bsky\.app$/,
+];
+
+const httpsHost = (u: unknown): string | null => {
+  if (typeof u !== 'string' || u.length > 2000) {
+    return null;
+  }
+  try {
+    const url = new URL(u);
+    return url.protocol === 'https:' && !url.username && !url.password
+      ? url.hostname.toLowerCase()
+      : null;
+  } catch (err) {
+    return null;
+  }
+};
+
+export const isAllowedEmbedUrl = (u: unknown) => {
+  const h = httpsHost(u);
+  return (
+    !!h && EMBED_HOSTS.some((d) => h === d || h.endsWith(`.${d}`))
+  );
+};
+
+export const isAllowedThumbnailUrl = (u: unknown) => {
+  const h = httpsHost(u);
+  return !!h && THUMB_HOST_RULES.some((r) => r.test(h));
+};
+
+export const IDEA_SOUND_BALANCES = [
+  'voice-led',
+  'music-led',
+  'even',
+  'silent',
+] as const;
+
 // Our own summary and a link only: there is deliberately no title, transcript,
 // caption or description field, and forbidNonWhitelisted rejects them (YouTube
 // 30-day text rule).
@@ -76,6 +128,112 @@ export class IdeaSourceDto {
   @IsDefined()
   @IsDateString()
   published: string | null;
+
+  // v1.1, all optional. thumbnail_url is dropped (not rejected) when its host
+  // is not allow-listed; embed_url is rejected (see parseIdeaContracts).
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  thumbnail_url?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  embed_url?: string | null;
+
+  // The source's own title/caption: reference only, never our draft text.
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  hook?: string | null;
+}
+
+export class IdeaSoundVoiceDto {
+  @IsBoolean()
+  present: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  style?: string | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(500)
+  wpm?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  hook_line?: string | null;
+}
+
+export class IdeaSoundMusicDto {
+  @IsBoolean()
+  present: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  mood?: string | null;
+
+  @IsOptional()
+  @IsIn(['slow', 'mid', 'fast'])
+  tempo?: 'slow' | 'mid' | 'fast' | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  genre?: string | null;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  build_at_s?: number | null;
+}
+
+export class IdeaPlatformSoundDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  name: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  @Matches(HTTP_URL)
+  url?: string | null;
+}
+
+export class IdeaSoundDto {
+  @IsString()
+  @MaxLength(90)
+  summary: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => IdeaSoundVoiceDto)
+  voice?: IdeaSoundVoiceDto | null;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => IdeaSoundMusicDto)
+  music?: IdeaSoundMusicDto | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  sfx?: string | null;
+
+  @IsOptional()
+  @IsIn(IDEA_SOUND_BALANCES as unknown as string[])
+  balance?: (typeof IDEA_SOUND_BALANCES)[number] | null;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => IdeaPlatformSoundDto)
+  platform_sound?: IdeaPlatformSoundDto | null;
 }
 
 export class IdeaTargetPlatformDto {
@@ -125,10 +283,13 @@ export class IdeaProvenanceDto {
   topic_source?: string;
 }
 
-// Idea contract v1 (OutlierEngine sources/idea_contract.schema.json)
+export const ACCEPTED_CONTRACT_VERSIONS = [1, 1.1, '1.1', 2] as const;
+
+// Idea contract v1 / v1.1 (OutlierEngine sources/idea_contract.schema.json)
 export class IdeaContractV1Dto {
-  @IsIn([1])
-  contract_version: number;
+  // 1, or 1.1 / 2 (the engine sends 1.1 as the string "1.1")
+  @IsIn(ACCEPTED_CONTRACT_VERSIONS as unknown as any[])
+  contract_version: number | string;
 
   @IsString()
   @Matches(/^oe_[a-z0-9_]+_[a-z]+_[0-9a-f]{10}$/)
@@ -209,6 +370,12 @@ export class IdeaContractV1Dto {
   @ValidateNested()
   @Type(() => IdeaProvenanceDto)
   provenance: IdeaProvenanceDto;
+
+  // v1.1, optional
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => IdeaSoundDto)
+  sound?: IdeaSoundDto | null;
 }
 
 const fieldPaths = (errors: ValidationError[], prefix = ''): string[] =>
@@ -279,10 +446,33 @@ export const parseIdeaContracts = async (
         field: `ideas[${i}]`,
       });
     }
-    if (raw.contract_version !== 1) {
+    if (!(ACCEPTED_CONTRACT_VERSIONS as readonly any[]).includes(raw.contract_version)) {
       throw new UnprocessableEntityException({
         code: 'unsupported_contract_version',
         field: 'contract_version',
+      });
+    }
+    // a thumbnail from a host we do not trust is dropped, not an error
+    if (
+      raw.source &&
+      typeof raw.source === 'object' &&
+      raw.source.thumbnail_url !== undefined &&
+      raw.source.thumbnail_url !== null &&
+      !isAllowedThumbnailUrl(raw.source.thumbnail_url)
+    ) {
+      raw.source = { ...raw.source, thumbnail_url: null };
+    }
+    if (
+      raw.source &&
+      typeof raw.source === 'object' &&
+      raw.source.embed_url !== undefined &&
+      raw.source.embed_url !== null &&
+      !isAllowedEmbedUrl(raw.source.embed_url)
+    ) {
+      throw new UnprocessableEntityException({
+        code: 'invalid_idea',
+        field: 'source.embed_url',
+        index: i,
       });
     }
     const dto = plainToInstance(IdeaContractV1Dto, raw);

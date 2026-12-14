@@ -35,6 +35,24 @@ const escapeHtml = (s: string) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
+const norm = (s: string | null | undefined) =>
+  (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+// Our draft text is never the source's own caption. Older engine data used the
+// source caption as the claim, so a claim equal to the hook gets a neutral
+// starter instead.
+export const starterText = (idea: {
+  claim: string | null;
+  topic: string;
+  sourceHook?: string | null;
+}) => {
+  const claim = (idea.claim || '').trim();
+  if (claim && idea.sourceHook && norm(claim) === norm(idea.sourceHook)) {
+    return `Write our angle on: ${idea.topic}`;
+  }
+  return claim || idea.topic;
+};
+
 export type IdeaUpsertResult = {
   id: string | null;
   externalId: string;
@@ -124,6 +142,10 @@ export class IdeaService {
       sourceOutlier: c.source.outlier_score ?? null,
       sourcePercentile: c.source.percentile ?? null,
       provenance: c.provenance as unknown as Prisma.InputJsonValue,
+      sound: (c.sound ?? Prisma.JsonNull) as unknown as Prisma.InputJsonValue,
+      sourceThumbnailUrl: c.source.thumbnail_url || null,
+      sourceEmbedUrl: c.source.embed_url || null,
+      sourceHook: c.source.hook || null,
       lastSyncedAt: new Date(),
     };
 
@@ -169,7 +191,7 @@ export class IdeaService {
       organizationId: orgId,
       customerId: customer?.id ?? null,
       externalId: c.id,
-      contractVersion: 1,
+      contractVersion: Number(c.contract_version) === 1 ? 1 : 2,
       // the engine cannot create pre-approved ideas
       status: 'NEW',
       topic: c.topic,
@@ -377,7 +399,7 @@ export class IdeaService {
     }
     const signature = await this._signatureService.getDefaultSignature(orgId);
 
-    const starter = `<p>${escapeHtml(idea.claim || idea.topic)}</p>`;
+    const starter = `<p>${escapeHtml(starterText(idea))}</p>`;
     const content = sanitizePostContent(
       signature?.content ? `${starter}<p></p>${signature.content}` : starter
     );
