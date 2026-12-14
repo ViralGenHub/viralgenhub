@@ -1,11 +1,12 @@
 import { Global, Module } from '@nestjs/common';
 import { HeygenProvider } from '@gitroom/nestjs-libraries/3rdparties/heygen/heygen.provider';
+import { ElevenlabsProvider } from '@gitroom/nestjs-libraries/3rdparties/elevenlabs/elevenlabs.provider';
 import { ReelFarmProvider } from '@gitroom/nestjs-libraries/3rdparties/reelfarm/reelfarm.provider';
 import { ThirdPartyManager } from '@gitroom/nestjs-libraries/3rdparties/thirdparty.manager';
 
 @Global()
 @Module({
-  providers: [HeygenProvider, ReelFarmProvider, ThirdPartyManager],
+  providers: [HeygenProvider, ReelFarmProvider, ElevenlabsProvider, ThirdPartyManager],
   get exports() {
     return this.providers;
   },
