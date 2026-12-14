@@ -26,6 +26,10 @@ import {
   responseErrorText,
   useTurnstile,
 } from '@gitroom/frontend/components/auth/turnstile';
+import {
+  TwoFactorChallenge,
+  TwoFactorChallengeData,
+} from '@gitroom/frontend/components/auth/two.factor';
 type Inputs = {
   email: string;
   password: string;
@@ -40,13 +44,17 @@ export function Register() {
   const [code, setCode] = useState(getQuery?.get('code') || '');
   const [state] = useState(getQuery?.get('state') || '');
   const [show, setShow] = useState(false);
+  // a social sign-in for an account with two-factor on: step 2 is owed
+  const [challenge, setChallenge] = useState<TwoFactorChallengeData | null>(
+    null
+  );
   useEffect(() => {
     if (provider && code) {
       load();
     }
   }, []);
   const load = useCallback(async () => {
-    const { token } = await (
+    const body = await (
       await fetch(`/auth/oauth/${provider?.toUpperCase() || 'LOCAL'}/exists`, {
         method: 'POST',
         body: JSON.stringify({
@@ -55,11 +63,25 @@ export function Register() {
         }),
       })
     ).json();
-    if (token) {
-      setCode(token);
+    if (body?.twoFactor) {
+      setChallenge({ challenge: body.challenge, methods: body.methods });
+      return;
+    }
+    if (body?.token) {
+      setCode(body.token);
       setShow(true);
     }
   }, [provider, code]);
+  if (challenge) {
+    return (
+      <TwoFactorChallenge
+        {...challenge}
+        onCancel={() => {
+          window.location.href = '/auth/login';
+        }}
+      />
+    );
+  }
   if (!code && !provider) {
     return <RegisterAfter token="" provider="LOCAL" />;
   }

@@ -6,6 +6,9 @@ export interface Params {
     options: RequestInit,
     response: Response
   ) => Promise<boolean>;
+  // security phase B5a: a sensitive action answered 403 STEP_UP_REQUIRED. Ask
+  // the person to confirm it is them; true = retry the request once.
+  onStepUp?: () => Promise<boolean>;
 }
 export const customFetch = (
   params: Params,
@@ -13,7 +16,11 @@ export const customFetch = (
   showorg?: string,
   secured: boolean = true
 ) => {
-  return async function newFetch(url: string, options: RequestInit = {}) {
+  return async function newFetch(
+    url: string,
+    options: RequestInit = {},
+    stepUpRetried = false
+  ): Promise<Response> {
     const loggedAuth =
       typeof window === 'undefined'
         ? undefined
@@ -72,6 +79,21 @@ export const customFetch = (
         ? { cache: options.cache || 'no-store' }
         : {}),
     });
+
+    if (
+      !stepUpRetried &&
+      params?.onStepUp &&
+      fetchRequest.status === 403 &&
+      (await fetchRequest
+        .clone()
+        .json()
+        .then((b) => b?.code === 'STEP_UP_REQUIRED')
+        .catch(() => false))
+    ) {
+      if (await params.onStepUp()) {
+        return newFetch(url, options, true);
+      }
+    }
 
     if (
       !params?.afterRequest ||

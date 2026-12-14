@@ -6,6 +6,7 @@ import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { areYouSure } from '@gitroom/frontend/components/layout/new-modal';
 import { useReturnUrl } from '@gitroom/frontend/app/(app)/auth/return.url.component';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
+import { requestStepUp } from '@gitroom/frontend/components/security/step.up.modal';
 export default function LayoutContext(params: { children: ReactNode }) {
   if (params?.children) {
     // eslint-disable-next-line react/no-children-prop
@@ -137,7 +138,11 @@ function LayoutContextInner(params: { children: ReactNode }) {
     [stripeClient]
   );
   return (
-    <FetchWrapperComponent baseUrl={backendUrl} afterRequest={afterRequest}>
+    <FetchWrapperComponent
+      baseUrl={backendUrl}
+      afterRequest={afterRequest}
+      onStepUp={requestStepUp}
+    >
       {params?.children || <></>}
     </FetchWrapperComponent>
   );
