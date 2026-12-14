@@ -109,7 +109,12 @@ export async function proxy(request: NextRequest) {
   }
 
   // If the url is /auth and the cookie exists, redirect to /
-  if (nextUrl.pathname.startsWith('/auth') && authCookie) {
+  // the "this wasn't me" page of the new-device email works signed in too
+  if (
+    nextUrl.pathname.startsWith('/auth') &&
+    authCookie &&
+    !nextUrl.pathname.startsWith('/auth/secure/')
+  ) {
     return NextResponse.redirect(new URL(`/${url}`, nextUrl.href));
   }
   if (nextUrl.pathname.startsWith('/auth') && !authCookie) {

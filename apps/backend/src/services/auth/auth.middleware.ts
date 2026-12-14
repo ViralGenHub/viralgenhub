@@ -13,6 +13,20 @@ import { getCookieUrlFromDomain } from '@gitroom/helpers/subdomain/subdomain.man
 import { HttpForbiddenException } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { MastraService } from '@gitroom/nestjs-libraries/chat/mastra.service';
 import { setSentryUserContext } from '@gitroom/nestjs-libraries/sentry/initialize.sentry';
+import { SecurityService } from '@gitroom/nestjs-libraries/database/prisma/security/security.service';
+import { getClientIp } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
+import {
+  ADMIN_PATHS,
+  BLOCKED_ALLOWED_PATHS,
+  countryFromHeaders,
+  DEVICE_COOKIE,
+  matchesAny,
+  sessionKeyFor,
+  stripSecurityFields,
+  TRUST_COOKIE,
+  TRUST_DEVICE_DAYS,
+} from '@gitroom/helpers/auth/two.factor';
+import { HttpException } from '@nestjs/common';
 
 // The one place a login cookie is written (register, login, OAuth, activation
 // all come through here). Cookie and JWT expire together.
@@ -33,6 +47,24 @@ export const setAuth = (res: Response, jwt: string) => {
     res.header('auth', jwt);
   }
 };
+
+const longLivedCookie = (res: Response, name: string, value: string, days: number) =>
+  res.cookie(name, value, {
+    domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+    ...(!process.env.NOT_SECURED
+      ? { secure: true, httpOnly: true, sameSite: 'lax' }
+      : {}),
+    expires: new Date(Date.now() + days * 24 * 60 * 60 * 1000),
+  });
+
+// the browser's own id, so a sign-in from a browser we have not seen can be
+// told apart (new-device email)
+export const setDeviceCookie = (res: Response, id: string) =>
+  longLivedCookie(res, DEVICE_COOKIE, id, 365);
+
+// "trust this device for 30 days": a signed token bound to the user
+export const setTrustCookie = (res: Response, token: string) =>
+  longLivedCookie(res, TRUST_COOKIE, token, TRUST_DEVICE_DAYS);
 
 export const removeAuth = (res: Response) => {
   res.cookie('auth', '', {
@@ -89,7 +121,8 @@ const isForeignOrigin = (req: Request) => {
 export class AuthMiddleware implements NestMiddleware {
   constructor(
     private _organizationService: OrganizationService,
-    private _userService: UsersService
+    private _userService: UsersService,
+    private _securityService: SecurityService
   ) {}
   async use(req: Request, res: Response, next: NextFunction) {
     const auth = req.headers.auth || req.cookies.auth;
@@ -126,6 +159,40 @@ export class AuthMiddleware implements NestMiddleware {
         throw new HttpForbiddenException();
       }
 
+      // security phase B5a: a revoked session (signed out from the Security
+      // tab, "this wasn't me") is refused. Tokens signed before the session
+      // list existed get a row the first time they are seen.
+      const sessionKey = sessionKeyFor(payload as any, String(auth));
+      const session = await this._securityService.checkSession(
+        user.id,
+        sessionKey,
+        {
+          userAgent: req.headers['user-agent'] as string,
+          ip: getClientIp(req),
+          country: countryFromHeaders(req.headers),
+        }
+      );
+      if (!session.ok) {
+        throw new HttpForbiddenException();
+      }
+      // @ts-ignore
+      req.sessionKey = sessionKey;
+
+      // staff without 2FA: no /admin and no impersonation until it is set up
+      if (
+        user.isSuperAdmin &&
+        matchesAny(this.pathOf(req), ADMIN_PATHS) &&
+        (await this._securityService.policyFor(user, null)).adminBlocked
+      ) {
+        throw new HttpException(
+          {
+            code: 'TWO_FACTOR_SETUP_REQUIRED',
+            msg: 'Set up two-factor sign-in to use the admin area.',
+          },
+          403
+        );
+      }
+
       const impersonate = req.cookies.impersonate || req.headers.impersonate;
       if (user?.isSuperAdmin && impersonate) {
         const loadImpersonate = await this._organizationService.getUserOrg(
@@ -133,9 +200,8 @@ export class AuthMiddleware implements NestMiddleware {
         );
 
         if (loadImpersonate) {
-          user = loadImpersonate.user;
+          user = stripSecurityFields(loadImpersonate.user) as User;
           user.isSuperAdmin = true;
-          delete user.password;
 
           // eslint-disable-next-line @typescript-eslint/ban-ts-comment
           // @ts-expect-error
@@ -161,7 +227,7 @@ export class AuthMiddleware implements NestMiddleware {
         }
       }
 
-      delete user.password;
+      user = stripSecurityFields(user) as User;
       const organization = (
         await this._organizationService.getOrgsByUserId(user.id)
       ).filter((f) => !f.users[0].disabled);
@@ -176,6 +242,26 @@ export class AuthMiddleware implements NestMiddleware {
 
       if (!setOrg.apiKey) {
         await this._organizationService.updateApiKey(setOrg.id);
+      }
+
+      // workspace "require 2FA": once the 7-day grace is over a member without
+      // it can only reach the setup endpoints until they have set it up
+      const policy = await this._securityService.policyFor(
+        {
+          id: user.id,
+          isSuperAdmin: user.isSuperAdmin,
+          twoFactorEnabledAt: (user as any).twoFactorEnabledAt,
+        },
+        setOrg as any
+      );
+      if (policy.blocked && !matchesAny(this.pathOf(req), BLOCKED_ALLOWED_PATHS)) {
+        throw new HttpException(
+          {
+            code: 'TWO_FACTOR_SETUP_REQUIRED',
+            msg: 'Your workspace requires two-factor sign-in. Set it up to continue.',
+          },
+          403
+        );
       }
 
       // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -193,8 +279,18 @@ export class AuthMiddleware implements NestMiddleware {
         paymentId: setOrg.paymentId,
       });
     } catch (err) {
+      // a deliberate 403 with a code (set up 2FA) keeps its body
+      if (err instanceof HttpException && !(err instanceof HttpForbiddenException)) {
+        throw err;
+      }
       throw new HttpForbiddenException();
     }
     next();
+  }
+
+  private pathOf(req: Request) {
+    // the api may be mounted under a prefix (/api): match on the route itself
+    const path = (req.originalUrl || req.url || '').split('?')[0];
+    return path.replace(/^\/api(?=\/)/, '');
   }
 }

@@ -32,6 +32,7 @@ import { CopilotKit } from '@copilotkit/react-core';
 import { MantineWrapper } from '@gitroom/react/helpers/mantine.wrapper';
 import { Impersonate } from '@gitroom/frontend/components/layout/impersonate';
 import { AnnouncementBanner } from '@gitroom/frontend/components/layout/announcement.banner';
+import { SecurityNotice } from '@gitroom/frontend/components/security/security.notice';
 import { RetentionNotice } from '@gitroom/frontend/components/media/media.quota';
 import { Title } from '@gitroom/frontend/components/layout/title';
 import { TopMenu } from '@gitroom/frontend/components/layout/top.menu';
@@ -119,6 +120,7 @@ export const LayoutComponent = ({ children }: { children: ReactNode }) => {
               ) : (
                 <>
                   <AnnouncementBanner />
+                  <SecurityNotice />
                   <RetentionNotice />
                   <div className="flex-1 flex gap-[8px] mobile:gap-0">
                     <Support />

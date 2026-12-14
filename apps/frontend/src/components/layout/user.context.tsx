@@ -19,6 +19,15 @@ export const UserContext = createContext<
       allowTrial: boolean;
       isTrailing: boolean;
       streakSince: string | null;
+      // security phase B5a: 2FA requirement for this person (see /user/self)
+      security?: {
+        reason: 'org' | 'staff' | null;
+        satisfied: boolean;
+        blocked: boolean;
+        forceSetup: boolean;
+        graceDaysLeft: number | null;
+        graceEndsAt: string | null;
+      };
       engineUi?: {
         overview: boolean;
         ideas: boolean;

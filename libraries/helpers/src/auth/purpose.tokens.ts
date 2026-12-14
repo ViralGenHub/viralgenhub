@@ -13,7 +13,14 @@ export type TokenPurpose =
   | 'activate'
   | 'reset'
   | 'invite'
-  | 'modify-subscription';
+  | 'modify-subscription'
+  // security phase B5a: the password / OAuth step passed, the second factor is
+  // still owed (5 minutes)
+  | 'twofactor'
+  // "trust this device for 30 days", bound to the user id
+  | 'trusted-device'
+  // the "this wasn't me" link of the new-device email
+  | 'secure-account';
 
 // Invite and subscription tokens were plain server-signed JWTs (no `purpose`)
 // before security release S2. Those still in flight at the deploy are accepted
@@ -41,6 +48,9 @@ export const PURPOSES: Record<
     subject: 'orgId',
     legacyUntil: LEGACY_NO_PURPOSE_UNTIL,
   },
+  twofactor: { ttl: '5m', subject: 'id' },
+  'trusted-device': { ttl: '30d', subject: 'id' },
+  'secure-account': { ttl: '7d', subject: 'id' },
 };
 
 export const signPurposeToken = <T extends object>(
