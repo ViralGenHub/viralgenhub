@@ -93,10 +93,13 @@ export class MediaRetentionService {
   private readonly _logger = new Logger(MediaRetentionService.name);
   private _storage?: IUploadProvider;
 
-  // replaceable in tests
+  // replaceable in tests. Lazy imports use relative paths: the build rewrites
+  // @gitroom/ aliases only in top-level imports, so a lazy alias import
+  // fails in the container with MODULE_NOT_FOUND (14 Dec 2026: every media
+  // delete and clean-up returned 500)
   storageFactory: () => Promise<IUploadProvider> = async () => {
     const { UploadFactory } = await import(
-      '@gitroom/nestjs-libraries/upload/upload.factory'
+      '../upload/upload.factory'
     );
     return UploadFactory.createStorage();
   };
@@ -108,7 +111,7 @@ export class MediaRetentionService {
     get: async (): Promise<string | undefined> => {
       try {
         const { ioRedis } = await import(
-          '@gitroom/nestjs-libraries/redis/redis.service'
+          '../redis/redis.service'
         );
         return (await ioRedis.get('media-retention:orphan-cursor')) || undefined;
       } catch (err) {
@@ -118,7 +121,7 @@ export class MediaRetentionService {
     set: async (value: string | undefined): Promise<void> => {
       try {
         const { ioRedis } = await import(
-          '@gitroom/nestjs-libraries/redis/redis.service'
+          '../redis/redis.service'
         );
         if (value) {
           await ioRedis.set('media-retention:orphan-cursor', value);
