@@ -19,6 +19,11 @@ import {
   responseErrorText,
   useTurnstile,
 } from '@gitroom/frontend/components/auth/turnstile';
+import {
+  PasskeyLoginButton,
+  TwoFactorChallenge,
+  TwoFactorChallengeData,
+} from '@gitroom/frontend/components/auth/two.factor';
 type Inputs = {
   email: string;
   password: string;
@@ -29,6 +34,10 @@ export function Login() {
   const t = useT();
   const [loading, setLoading] = useState(false);
   const [notActivated, setNotActivated] = useState(false);
+  // set when the password was right but a second factor is still owed
+  const [challenge, setChallenge] = useState<TwoFactorChallengeData | null>(
+    null
+  );
   const {
     isGeneral,
     neynarClientId,
@@ -87,8 +96,28 @@ export function Login() {
         });
       }
       setLoading(false);
+    } else if (login.status === 200) {
+      const body = await login
+        .clone()
+        .json()
+        .catch(() => null);
+      if (body?.twoFactor) {
+        setChallenge({ challenge: body.challenge, methods: body.methods });
+        setLoading(false);
+      }
     }
   };
+  if (challenge) {
+    return (
+      <TwoFactorChallenge
+        {...challenge}
+        onCancel={() => {
+          setChallenge(null);
+          turnstile.reset();
+        }}
+      />
+    );
+  }
   return (
     <FormProvider {...form}>
       <form className="flex-1 flex" onSubmit={form.handleSubmit(onSubmit)}>
@@ -160,6 +189,7 @@ export function Login() {
                 </div>
               )}
               {turnstile.widget}
+              <PasskeyLoginButton />
               <div className="text-center mt-6">
                 <div className="w-full flex">
                   <Button

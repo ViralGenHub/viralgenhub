@@ -29,6 +29,9 @@ import {
   TRIALS_ENABLED,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { ApiTags } from '@nestjs/swagger';
+import { SecurityService } from '@gitroom/nestjs-libraries/database/prisma/security/security.service';
+import { RequireStepUp } from '@gitroom/backend/services/auth/step.up.guard';
+import { stripSecurityFields } from '@gitroom/helpers/auth/two.factor';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import { UserDetailDto } from '@gitroom/nestjs-libraries/dtos/users/user.details.dto';
 import { EmailNotificationsDto } from '@gitroom/nestjs-libraries/dtos/users/email-notifications.dto';
@@ -58,7 +61,8 @@ export class UsersController {
     private _orgService: OrganizationService,
     private _userService: UsersService,
     private _trackService: TrackService,
-    private _overviewService: OverviewService
+    private _overviewService: OverviewService,
+    private _securityService: SecurityService
   ) {}
 
   @Get('/chatbase-token')
@@ -121,10 +125,29 @@ export class UsersController {
 
     const impersonate = req.cookies.impersonate || req.headers.impersonate;
     // never send the password hash, whatever the middleware loaded
-    const { password: _password, ...safeUser } = user as User;
+    const safeUser = stripSecurityFields(user as User);
+    // Security phase B5a: what the app needs to send the person to the setup
+    // page (workspace requires 2FA with its grace days, or staff) and show the
+    // banner. Booleans and a day count only; no secrets.
+    const policy = await this._securityService.policyFor(
+      {
+        id: user.id,
+        isSuperAdmin: user.isSuperAdmin,
+        twoFactorEnabledAt: user.twoFactorEnabledAt,
+      },
+      organization
+    );
     // @ts-ignore
     return {
       ...safeUser,
+      security: {
+        reason: policy.reason,
+        satisfied: policy.satisfied,
+        blocked: policy.blocked,
+        forceSetup: policy.forceSetup,
+        graceDaysLeft: policy.graceDaysLeft,
+        graceEndsAt: policy.graceEndsAt,
+      },
       orgId: organization.id,
       totalChannels: !process.env.STRIPE_PUBLISHABLE_KEY
         ? 10000
@@ -356,6 +379,7 @@ export class UsersController {
   }
 
   @Post('/api-key/rotate')
+  @RequireStepUp()
   @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async rotateApiKey(@GetOrgFromRequest() organization: Organization) {
     return this._orgService.updateApiKey(organization.id);
@@ -468,6 +492,7 @@ export class UsersController {
   }
 
   @Post('/delete-account')
+  @RequireStepUp()
   async deleteAccount(
     @GetUserFromRequest() user: User,
     @Req() req: Request,
@@ -501,11 +526,27 @@ export class UsersController {
 
     await this._userService.deleteAccount(user.id);
 
+    // every session of the deleted account stops
+    await this._securityService.revokeAllSessions(user.id);
+
     return this.logout(response);
   }
 
   @Post('/logout')
-  logout(@Res({ passthrough: true }) response: Response) {
+  async logout(
+    @Res({ passthrough: true }) response: Response,
+    @Req() req?: Request
+  ) {
+    // this browser's session row is revoked too, so a copied cookie is dead
+    // @ts-ignore set by the auth middleware
+    const sessionKey = req?.sessionKey as string | undefined;
+    // @ts-ignore
+    const userId = req?.user?.id as string | undefined;
+    if (sessionKey && userId) {
+      await this._securityService
+        .revokeSession(userId, sessionKey)
+        .catch(() => undefined);
+    }
     response.header('logout', 'true');
     response.cookie('auth', '', {
       domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),

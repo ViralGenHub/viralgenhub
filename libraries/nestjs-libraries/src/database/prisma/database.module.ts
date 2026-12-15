@@ -69,6 +69,8 @@ import { EarlyAccessRepository } from '@gitroom/nestjs-libraries/database/prisma
 import { EarlyAccessService } from '@gitroom/nestjs-libraries/database/prisma/early-access/early.access.service';
 import { OutcomesRepository } from '@gitroom/nestjs-libraries/database/prisma/outcomes/outcomes.repository';
 import { OutcomesService } from '@gitroom/nestjs-libraries/database/prisma/outcomes/outcomes.service';
+import { SecurityRepository } from '@gitroom/nestjs-libraries/database/prisma/security/security.repository';
+import { SecurityService } from '@gitroom/nestjs-libraries/database/prisma/security/security.service';
 import { FollowupsService } from '@gitroom/nestjs-libraries/database/prisma/outcomes/followups.service';
 
 @Global()
@@ -81,6 +83,8 @@ import { FollowupsService } from '@gitroom/nestjs-libraries/database/prisma/outc
     PrismaTransaction,
     UsersService,
     UsersRepository,
+    SecurityService,
+    SecurityRepository,
     OrganizationService,
     OrganizationRepository,
     OverviewService,

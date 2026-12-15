@@ -1,3 +1,4 @@
+import { RequireStepUp } from '@gitroom/backend/services/auth/step.up.guard';
 import {
   isInHouseTier,
   TRIALS_ENABLED,
@@ -97,6 +98,7 @@ export class BillingController {
   }
 
   @Post('/finish-trial')
+  @RequireStepUp()
   async finishTrial(@GetOrgFromRequest() org: Organization) {
     const provider = await this.provider(org);
     try {
@@ -115,6 +117,7 @@ export class BillingController {
   }
 
   @Post('/embedded')
+  @RequireStepUp()
   @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async embedded(
     @GetOrgFromRequest() org: Organization,
@@ -139,6 +142,7 @@ export class BillingController {
   }
 
   @Post('/subscribe')
+  @RequireStepUp()
   @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async subscribe(
     @GetOrgFromRequest() org: Organization,
@@ -184,6 +188,7 @@ export class BillingController {
   }
 
   @Get('/portal')
+  @RequireStepUp()
   @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async modifyPayment(@GetOrgFromRequest() org: Organization) {
     const { url } = await (await this.provider(org)).portalLink(org.id);
@@ -209,6 +214,7 @@ export class BillingController {
   }
 
   @Post('/cancel')
+  @RequireStepUp()
   @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async cancel(
     @GetOrgFromRequest() org: Organization,
@@ -233,6 +239,7 @@ export class BillingController {
   // customer can end the plan today and get the unused part refunded, instead
   // of waiting for the period end like /cancel.
   @Post('/cancel-now')
+  @RequireStepUp()
   @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async cancelNow(
     @GetOrgFromRequest() org: Organization,
@@ -277,6 +284,7 @@ export class BillingController {
   }
 
   @Post('/refund-charges')
+  @RequireStepUp()
   async refundCharges(
     @GetUserFromRequest() user: User,
     @GetOrgFromRequest() org: Organization,
@@ -290,6 +298,7 @@ export class BillingController {
   }
 
   @Post('/cancel-subscription')
+  @RequireStepUp()
   async cancelSubscription(
     @GetUserFromRequest() user: User,
     @GetOrgFromRequest() org: Organization
@@ -344,6 +353,7 @@ export class BillingController {
   }
 
   @Post('/chatbase-refund')
+  @RequireStepUp()
   async chatbaseRefund(
     @GetUserFromRequest() user: User,
     @GetOrgFromRequest() org: Organization
@@ -363,6 +373,7 @@ export class BillingController {
   }
 
   @Post('/add-subscription')
+  @RequireStepUp()
   async addSubscription(
     @Body() body: { subscription: string },
     @GetUserFromRequest() user: User,

@@ -23,7 +23,16 @@ import { ForgotPasswordDto } from '@gitroom/nestjs-libraries/dtos/auth/forgot.pa
 import { ResendActivationDto } from '@gitroom/nestjs-libraries/dtos/auth/resend-activation.dto';
 import { ApiTags } from '@nestjs/swagger';
 import { getCookieUrlFromDomain } from '@gitroom/helpers/subdomain/subdomain.management';
-import { setAuth } from '@gitroom/backend/services/auth/auth.middleware';
+import {
+  setAuth,
+  setDeviceCookie,
+  setTrustCookie,
+} from '@gitroom/backend/services/auth/auth.middleware';
+import {
+  LoginOutcome,
+  SessionMeta,
+} from '@gitroom/backend/services/auth/auth.service';
+import { countryFromHeaders } from '@gitroom/helpers/auth/two.factor';
 import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
 import { ClientIp } from '@gitroom/nestjs-libraries/user/client.ip';
 import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
@@ -39,6 +48,36 @@ export class AuthController {
     private _authService: AuthService,
     private _emailService: EmailService
   ) {}
+
+  // what the sign-in logic needs to know about the request
+  private meta(req: Request, ip: string, userAgent: string): SessionMeta {
+    return {
+      ip,
+      userAgent,
+      country: countryFromHeaders(req.headers),
+      cookies: req.cookies || {},
+    };
+  }
+
+  // sign-in is complete: the session cookie, plus the device / trust cookies
+  private finish(response: Response, outcome: LoginOutcome) {
+    setAuth(response, outcome.jwt!);
+    if (outcome.deviceId) {
+      setDeviceCookie(response, outcome.deviceId);
+    }
+    if (outcome.trustToken) {
+      setTrustCookie(response, outcome.trustToken);
+    }
+  }
+
+  // the second factor is still owed: no session, a short-lived challenge
+  private challengeReply(response: Response, outcome: LoginOutcome) {
+    return response.status(200).json({
+      twoFactor: true,
+      challenge: outcome.challenge!.token,
+      methods: outcome.challenge!.methods,
+    });
+  }
 
   @Get('/can-register')
   async canRegister() {
@@ -63,13 +102,21 @@ export class AuthController {
         req?.cookies?.org
       );
 
-      const { jwt, addedOrg } = await this._authService.routeAuth(
+      const outcome = await this._authService.routeAuth(
         body.provider,
         body,
         ip,
         userAgent,
-        getOrgFromCookie
+        getOrgFromCookie,
+        this.meta(req, ip, userAgent)
       );
+
+      if (outcome.challenge) {
+        // an existing account with 2FA: sign-up is not the way in
+        response.status(400).send('Account already exists. Please sign in.');
+        return;
+      }
+      const { addedOrg } = outcome;
 
       const activationRequired =
         body.provider === 'LOCAL' && this._emailService.hasProvider();
@@ -80,7 +127,7 @@ export class AuthController {
         return;
       }
 
-      setAuth(response, jwt);
+      this.finish(response, outcome);
 
       if (typeof addedOrg !== 'boolean' && addedOrg?.organizationId) {
         response.cookie('showorg', addedOrg.organizationId, {
@@ -126,15 +173,21 @@ export class AuthController {
         req?.cookies?.org
       );
 
-      const { jwt, addedOrg } = await this._authService.routeAuth(
+      const outcome = await this._authService.routeAuth(
         body.provider,
         body,
         ip,
         userAgent,
-        getOrgFromCookie
+        getOrgFromCookie,
+        this.meta(req, ip, userAgent)
       );
 
-      setAuth(response, jwt);
+      if (outcome.challenge) {
+        return this.challengeReply(response, outcome);
+      }
+      const { addedOrg } = outcome;
+
+      this.finish(response, outcome);
 
       if (typeof addedOrg !== 'boolean' && addedOrg?.organizationId) {
         response.cookie('showorg', addedOrg.organizationId, {
@@ -231,13 +284,17 @@ export class AuthController {
   @Throttle({ default: { limit: 20, ttl: 3600000 } })
   @Post('/activate')
   async activate(
+    @Req() req: Request,
     @Body('code') code: string,
     @Body('datafast_visitor_id') datafast_visitor_id: string,
-    @Res({ passthrough: false }) response: Response
+    @Res({ passthrough: false }) response: Response,
+    @ClientIp() ip: string,
+    @UserAgent() userAgent: string
   ) {
     const activate = await this._authService.activate(
       code,
-      datafast_visitor_id
+      datafast_visitor_id,
+      this.meta(req, ip, userAgent)
     );
     if (!activate) {
       return response.status(200).json({ can: false });
@@ -320,31 +377,144 @@ export class AuthController {
     @Body('redirect_uri') redirect_uri: string,
     @Body('state') state: string,
     @Param('provider') provider: string,
-    @Res({ passthrough: false }) response: Response
+    @Res({ passthrough: false }) response: Response,
+    @ClientIp() ip: string,
+    @UserAgent() userAgent: string
   ) {
     // a cross-site form post can spoof any body field, a json body cannot
     if (!req.headers['content-type']?.includes('application/json')) {
       return response.status(400).send('Invalid request');
     }
 
-    const { jwt, token } = await this._authService.checkExists(
+    const outcome = await this._authService.checkExists(
       provider,
       code,
       redirect_uri,
       state,
-      req?.cookies?.oauth_state
+      req?.cookies?.oauth_state,
+      this.meta(req, ip, userAgent)
     );
 
-    if (token) {
-      return response.json({ token });
+    if (outcome.token) {
+      return response.json({ token: outcome.token });
     }
 
-    setAuth(response, jwt);
+    // Google / GitHub / Apple / ... sign-in for a user with 2FA stops here
+    if (outcome.challenge) {
+      return this.challengeReply(response, outcome);
+    }
+
+    this.finish(response, outcome);
 
     response.header('reload', 'true');
 
     response.status(200).json({
       login: true,
     });
+  }
+
+  // ---- second step of sign-in (security phase B5a) ------------------------------
+  // 5 wrong codes lock the user for 15 minutes (SecurityService); this is the
+  // outer per-address cap on top of that.
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 30, ttl: 900000 } })
+  @Post('/2fa/verify')
+  async twoFactorVerify(
+    @Req() req: Request,
+    @Body()
+    body: {
+      challenge: string;
+      code?: string;
+      recoveryCode?: string;
+      trustDevice?: boolean;
+    },
+    @Res({ passthrough: false }) response: Response,
+    @ClientIp() ip: string,
+    @UserAgent() userAgent: string
+  ) {
+    const outcome = await this._authService.completeTwoFactor(
+      String(body?.challenge || ''),
+      {
+        code: body?.code ? String(body.code) : undefined,
+        recoveryCode: body?.recoveryCode ? String(body.recoveryCode) : undefined,
+        trustDevice: !!body?.trustDevice,
+      },
+      this.meta(req, ip, userAgent)
+    );
+    this.finish(response, outcome);
+    response.header('reload', 'true');
+    return response.status(200).json({ login: true });
+  }
+
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 30, ttl: 900000 } })
+  @Post('/2fa/passkey/options')
+  twoFactorPasskeyOptions(@Body('challenge') challenge: string) {
+    return this._authService.twoFactorPasskeyOptions(String(challenge || ''));
+  }
+
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 30, ttl: 900000 } })
+  @Post('/2fa/passkey/verify')
+  async twoFactorPasskeyVerify(
+    @Req() req: Request,
+    @Body()
+    body: {
+      challenge: string;
+      challengeId: string;
+      response: any;
+      trustDevice?: boolean;
+    },
+    @Res({ passthrough: false }) response: Response,
+    @ClientIp() ip: string,
+    @UserAgent() userAgent: string
+  ) {
+    const outcome = await this._authService.completeTwoFactor(
+      String(body?.challenge || ''),
+      {
+        passkey: { challengeId: body?.challengeId, response: body?.response },
+        trustDevice: !!body?.trustDevice,
+      },
+      this.meta(req, ip, userAgent)
+    );
+    this.finish(response, outcome);
+    response.header('reload', 'true');
+    return response.status(200).json({ login: true });
+  }
+
+  // ---- password-less sign-in with a passkey ----------------------------------------
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 30, ttl: 900000 } })
+  @Post('/passkey/login/options')
+  passkeyLoginOptions() {
+    return this._authService.passkeyLoginOptions();
+  }
+
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 30, ttl: 900000 } })
+  @Post('/passkey/login/verify')
+  async passkeyLoginVerify(
+    @Req() req: Request,
+    @Body() body: { challengeId: string; response: any },
+    @Res({ passthrough: false }) response: Response,
+    @ClientIp() ip: string,
+    @UserAgent() userAgent: string
+  ) {
+    const outcome = await this._authService.passkeyLogin(
+      String(body?.challengeId || ''),
+      body?.response,
+      this.meta(req, ip, userAgent)
+    );
+    this.finish(response, outcome);
+    response.header('reload', 'true');
+    return response.status(200).json({ login: true });
+  }
+
+  // "This wasn't me" link of the new-device email
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 10, ttl: 3600000 } })
+  @Post('/secure-account')
+  async secureAccount(@Body('token') token: string) {
+    return { done: await this._authService.secureAccount(String(token || '')) };
   }
 }
