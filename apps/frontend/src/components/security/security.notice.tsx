@@ -40,7 +40,7 @@ export const SecurityNotice: FC = () => {
   return (
     <div
       role="status"
-      className="mb-[8px] rounded-[10px] border border-amber-500/40 bg-amber-500/10 px-[16px] py-[10px] text-[14px] flex flex-wrap items-center justify-between gap-[8px]"
+      className="rounded-[10px] border border-amber-500/40 bg-amber-500/10 px-[16px] py-[10px] text-[14px] flex flex-wrap items-center justify-between gap-[8px]"
     >
       <span>
         {sec.reason === 'staff'
