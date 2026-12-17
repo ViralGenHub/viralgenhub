@@ -1,4 +1,4 @@
-import { safeHttpsUrl, outlierX } from '@gitroom/frontend/components/engine/ideas/idea.view';
+import { safeHttpsUrl, outlierX } from '../ideas/idea.view';
 
 export type HookItem = {
   id: string;
