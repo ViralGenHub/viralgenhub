@@ -261,6 +261,7 @@ export const IDEAS_VIEW_KEY = 'vgh_ideas_view';
 export const IDEAS_VIEWS = [
   ['board', 'ideas_view_board', 'Board'],
   ['triage', 'ideas_view_triage', 'Triage'],
+  ['hooks', 'ideas_view_hooks', 'Hooks'],
 ] as const;
 
 export type IdeasView = (typeof IDEAS_VIEWS)[number][0];

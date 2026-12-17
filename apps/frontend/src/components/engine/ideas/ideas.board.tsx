@@ -17,6 +17,7 @@ import {
 } from '@gitroom/frontend/components/engine/ideas/use.ideas';
 import { useIdeaActions } from '@gitroom/frontend/components/engine/ideas/use.idea.actions';
 import { IdeasTriage } from '@gitroom/frontend/components/engine/ideas/ideas.triage';
+import { HooksLibrary } from '@gitroom/frontend/components/engine/hooks/hooks.library';
 import {
   groupByStatus,
   IDEA_COLUMNS,
@@ -230,6 +231,9 @@ export const IdeasBoard: FC = () => {
           </button>
         ))}
       </div>
+      {view === 'hooks' && <HooksLibrary />}
+
+      {view !== 'hooks' && (
       <div className="flex flex-wrap items-center gap-[12px] text-[13px]">
         {(customers?.length || 0) > 1 && (
           <label className="flex items-center gap-[6px]">
@@ -289,8 +293,9 @@ export const IdeasBoard: FC = () => {
           </div>
         )}
       </div>
+      )}
 
-      {undo && (
+      {view !== 'hooks' && undo && (
         <div className="flex items-center gap-[12px] p-[8px] rounded-[8px] border border-newTableBorder text-[13px]">
           <span>{t('ideas_dropped_note', 'Idea dropped.')}</span>
           <button type="button" className="underline" onClick={() => onUndo()}>
