@@ -12,6 +12,11 @@ import {
   safeEmbedUrl,
   safeHttpsUrl,
   balanceText,
+  parseIdeasView,
+  triageList,
+  nextSelectedId,
+  ageText,
+  triageKeyIgnored,
 } from './idea.view';
 
 const NOW = new Date('2026-12-12T12:00:00Z');
@@ -111,5 +116,65 @@ describe('idea v1.1 display helpers', () => {
   it('balanceText maps known balances and ignores unknown', () => {
     expect(balanceText('voice-led')?.[1]).toMatch(/voice leads/);
     expect(balanceText('loud')).toBeNull();
+  });
+});
+
+describe('triage helpers', () => {
+  it('parseIdeasView falls back to board', () => {
+    expect(parseIdeasView('triage')).toBe('triage');
+    expect(parseIdeasView('board')).toBe('board');
+    expect(parseIdeasView('nope')).toBe('board');
+    expect(parseIdeasView(null)).toBe('board');
+  });
+
+  it('triageList keeps New only, best score first, no score last', () => {
+    const list = triageList(
+      [
+        idea({ id: 'a', score: 0.5 }),
+        idea({ id: 'b', score: 0.9 }),
+        idea({ id: 'c', score: null }),
+        idea({ id: 'd', score: 0.7, status: 'DROPPED' }),
+        idea({ id: 'e', score: 0.5 }),
+      ],
+      false,
+      NOW
+    );
+    expect(list.map((i) => i.id)).toEqual(['b', 'a', 'e', 'c']);
+  });
+
+  it('triageList honours hide expired', () => {
+    const items = [
+      idea({ id: 'old', score: 1, expiresAt: '2026-12-01T00:00:00Z' }),
+      idea({ id: 'ok', score: 0.1 }),
+    ];
+    expect(triageList(items, true, NOW).map((i) => i.id)).toEqual(['ok']);
+    expect(triageList(items, false, NOW)).toHaveLength(2);
+  });
+
+  it('nextSelectedId keeps, advances and ends cleanly', () => {
+    expect(nextSelectedId(['a', 'b'], 'b', 0)).toBe('b');
+    expect(nextSelectedId(['a', 'c'], 'b', 1)).toBe('c');
+    expect(nextSelectedId(['a', 'c'], 'b', 5)).toBe('c');
+    expect(nextSelectedId(['a'], null, 0)).toBe('a');
+    expect(nextSelectedId([], 'b', 0)).toBeNull();
+  });
+
+  it('ageText', () => {
+    expect(ageText(null, NOW)).toBeNull();
+    expect(ageText('nonsense', NOW)).toBeNull();
+    expect(ageText('2026-12-12T11:50:00Z', NOW)).toBe('1 h');
+    expect(ageText('2026-12-12T07:00:00Z', NOW)).toBe('5 h');
+    expect(ageText('2026-12-09T12:00:00Z', NOW)).toBe('3 d');
+  });
+
+  it('triageKeyIgnored', () => {
+    const base = { ctrlKey: false, metaKey: false, altKey: false, dialogOpen: false };
+    expect(triageKeyIgnored(base)).toBe(false);
+    expect(triageKeyIgnored({ ...base, metaKey: true })).toBe(true);
+    expect(triageKeyIgnored({ ...base, dialogOpen: true })).toBe(true);
+    expect(triageKeyIgnored({ ...base, targetTag: 'input' })).toBe(true);
+    expect(triageKeyIgnored({ ...base, targetTag: 'SELECT' })).toBe(true);
+    expect(triageKeyIgnored({ ...base, targetEditable: true })).toBe(true);
+    expect(triageKeyIgnored({ ...base, targetTag: 'BUTTON' })).toBe(false);
   });
 });

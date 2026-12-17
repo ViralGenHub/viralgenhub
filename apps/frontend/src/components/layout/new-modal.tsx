@@ -67,6 +67,11 @@ const useModalStore = create<State>((set) => ({
   closeAll: () => set({ modalManager: [] }),
 }));
 
+// True while any modal (including the "are you sure" box) is open; screens
+// with their own keyboard shortcuts stay quiet then.
+export const useAnyModalOpen = () =>
+  useModalStore((state) => state.modalManager.length > 0);
+
 const CurrentModalContext = createContext({ id: '' });
 
 interface ModalManagerInterface extends ModalManagerStoreInterface {

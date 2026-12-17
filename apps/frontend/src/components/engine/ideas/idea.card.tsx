@@ -4,6 +4,7 @@ import React, { FC, useCallback, useState } from 'react';
 import clsx from 'clsx';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
+  DROP_REASONS,
   expiryView,
   IdeaItem,
   oddsQualified,
@@ -16,13 +17,6 @@ import {
   soundSummary,
   whyLines,
 } from '@gitroom/frontend/components/engine/ideas/idea.view';
-
-const DROP_REASONS = [
-  ['off_niche', 'ideas_drop_reason_off_niche', 'Off niche'],
-  ['covered', 'ideas_drop_reason_covered', 'Already covered'],
-  ['slow', 'ideas_drop_reason_slow', 'Too slow to make'],
-  ['other', 'ideas_drop_reason_other', 'Other'],
-] as const;
 
 export const IdeaOdds: FC<{ idea: IdeaItem }> = ({ idea }) => {
   const t = useT();
