@@ -336,7 +336,7 @@ export const RetentionNotice: FC = () => {
   return (
     <div
       role="alert"
-      className="mx-[16px] my-[8px] flex gap-[12px] items-start rounded-[8px] border border-[#E7A100] bg-[#E7A100]/10 px-[12px] py-[10px] text-[14px]"
+      className="flex gap-[12px] items-start rounded-[8px] border border-[#E7A100] bg-[#E7A100]/10 px-[12px] py-[10px] text-[14px]"
       data-testid="retention-notice"
     >
       <div className="flex-1 flex flex-col gap-[4px]">

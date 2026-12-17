@@ -1175,6 +1175,7 @@
   "sec_confirm": "Confirm",
   "sec_use_passkey_short": "Use a passkey",
   "sec_banner_staff": "Two-step sign-in is required for staff accounts.",
+  "sec_redirect_blocked": "Set up two-step sign-in first: your workspace requires it.",
   "sec_banner_blocked": "Your workspace requires two-step sign-in. Set it up to continue.",
   "sec_banner_grace": "Your workspace requires two-step sign-in. {{n}} day(s) left to set it up.",
   "sec_set_up_now": "Set up now",

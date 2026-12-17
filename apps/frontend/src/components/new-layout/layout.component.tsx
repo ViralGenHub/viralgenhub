@@ -111,7 +111,6 @@ export const LayoutComponent = ({ children }: { children: ReactNode }) => {
                 jakartaSans.className
               )}
             >
-              <div>{user?.admin && user?.impersonate ? <Impersonate /> : <div />}</div>
               {/* ViralGenHub has a real Free plan (limits are enforced by the
                   backend policies), so FREE users get the app, not a paywall;
                   upgrades live under Billing. */}
@@ -119,9 +118,15 @@ export const LayoutComponent = ({ children }: { children: ReactNode }) => {
                 <FirstBillingComponent />
               ) : (
                 <>
-                  <AnnouncementBanner />
-                  <SecurityNotice />
-                  <RetentionNotice />
+                  {/* Banners stack above the page, in the normal flow, so the
+                      left menu (no longer fixed to the window) always starts
+                      below them and nothing slides under the logo. */}
+                  <div className="flex flex-col gap-[8px] [&:not(:empty)]:mb-[8px]">
+                    {user?.admin && user?.impersonate ? <Impersonate /> : null}
+                    <AnnouncementBanner />
+                    <SecurityNotice />
+                    <RetentionNotice />
+                  </div>
                   <div className="flex-1 flex gap-[8px] mobile:gap-0">
                     <Support />
                     {menuOpen && (
@@ -140,8 +145,7 @@ export const LayoutComponent = ({ children }: { children: ReactNode }) => {
                       <div
                         id="left-menu"
                         className={clsx(
-                          'fixed h-full w-[64px] start-[20px] flex flex-1 top-0 mobile:static mobile:h-auto mobile:min-h-full mobile:mx-auto',
-                          user?.admin && user?.impersonate && 'pt-[52px] max-h-[1000px]:w-[500px]'
+                          'sticky top-[12px] h-full max-h-[calc(100vh-24px)] w-[64px] mx-auto flex flex-1 mobile:static mobile:h-auto mobile:max-h-none mobile:min-h-full'
                         )}
                       >
                         <div className="flex flex-col h-full gap-[32px] mobile:gap-[16px] flex-1 pt-[12px] pb-[20px] mobile:pb-[12px]">
