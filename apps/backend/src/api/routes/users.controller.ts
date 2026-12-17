@@ -137,10 +137,19 @@ export class UsersController {
       },
       organization
     );
+    // Soft nudge (two-step sign-in is not mandatory): `enabled` = has any
+    // second step, `nudge` = worth a gentle banner.
+    const { enabled, nudge } = await this._securityService.nudgeFor(
+      user,
+      organization,
+      policy
+    );
     // @ts-ignore
     return {
       ...safeUser,
       security: {
+        enabled,
+        nudge,
         reason: policy.reason,
         satisfied: policy.satisfied,
         blocked: policy.blocked,

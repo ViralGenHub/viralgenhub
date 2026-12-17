@@ -135,6 +135,10 @@ export const GettingStarted: FC<{
     router.push(user?.tier?.team_members ? '/settings?tab=teams' : '/billing');
   }, [orgId, user?.tier?.team_members, router]);
 
+  const openSecurity = useCallback(() => {
+    router.push('/settings?tab=security');
+  }, [router]);
+
   // Install step (#224): Chromium gives a native prompt, iOS needs the manual
   // route, and a standalone window means it is already done.
   const installApp = useCallback(async () => {
@@ -175,6 +179,12 @@ export const GettingStarted: FC<{
         done: teamVisited,
         onClick: openTeam,
       },
+      {
+        id: 'secure',
+        label: t('checklist_secure_account', 'Secure your account'),
+        done: !!user?.security?.enabled,
+        onClick: openSecurity,
+      },
       // Only offered where there is a way to install from this browser.
       ...(installState !== 'unavailable'
         ? [
@@ -198,6 +208,8 @@ export const GettingStarted: FC<{
       hasChannels,
       hasPosts,
       teamVisited,
+      user?.security?.enabled,
+      openSecurity,
       addProvider,
       createPost,
       openTeam,

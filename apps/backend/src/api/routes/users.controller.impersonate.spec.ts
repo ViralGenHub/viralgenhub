@@ -52,7 +52,7 @@ const build = () => {
     orgService,
     userService,
     {} as any,
-    {} as any, { policyFor: async () => ({ reason: null as any, satisfied: true, blocked: false, forceSetup: false, graceDaysLeft: null as any, graceEndsAt: null as any }), revokeSession: async () => ({}) } as any
+    {} as any, { policyFor: async () => ({ reason: null as any, satisfied: true, blocked: false, forceSetup: false, graceDaysLeft: null as any, graceEndsAt: null as any }), nudgeFor: async () => ({ enabled: false, nudge: false }), revokeSession: async () => ({}) } as any
   );
   return { controller, userService, orgService };
 };

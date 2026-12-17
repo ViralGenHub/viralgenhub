@@ -215,6 +215,37 @@ export const evaluateTwoFactorPolicy = (
   return none;
 };
 
+// ---------------------------------------------------------------------------
+// Soft nudge (Joseph, 17 Dec 2026): two-factor is not mandatory, so a person
+// without it is only asked, never forced. The ask starts once the account has
+// had time to matter: 7 days old, or a workspace with 3+ connected channels.
+// People the policy already forces (staff, workspace "require 2FA") get their
+// own banner, not this nudge.
+// ---------------------------------------------------------------------------
+export const NUDGE_MIN_ACCOUNT_DAYS = 7;
+export const NUDGE_MIN_CHANNELS = 3;
+
+export const shouldNudgeTwoFactor = (
+  input: {
+    hasTwoFactor: boolean;
+    forceSetup: boolean;
+    accountCreatedAt: Date | null | undefined;
+    connectedChannels: number;
+  },
+  now = Date.now()
+): boolean => {
+  if (input.hasTwoFactor || input.forceSetup) {
+    return false;
+  }
+  if (input.connectedChannels >= NUDGE_MIN_CHANNELS) {
+    return true;
+  }
+  return (
+    !!input.accountCreatedAt &&
+    now - input.accountCreatedAt.getTime() >= NUDGE_MIN_ACCOUNT_DAYS * DAY_MS
+  );
+};
+
 // What a blocked (grace over) user may still call, so they can finish setup.
 export const BLOCKED_ALLOWED_PATHS = [
   /^\/security(\/|$)/,

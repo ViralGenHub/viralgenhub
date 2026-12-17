@@ -527,7 +527,7 @@ export const SecuritySettings: FC = () => {
           )}
         >
           {policy.reason === 'staff'
-            ? t('sec_must_staff', 'Two-step sign-in is required for your account. Set it up below to keep using the admin area.')
+            ? t('sec_must_staff_admin', 'Staff accounts need two-step sign-in to use the admin area. The rest of the app works without it.')
             : policy.blocked
             ? t('sec_must_blocked', 'Your workspace requires two-step sign-in. Set it up below to continue using the app.')
             : t('sec_must_grace', 'Your workspace requires two-step sign-in. You have {{n}} day(s) left to set it up.', {

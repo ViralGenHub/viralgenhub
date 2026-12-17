@@ -1214,5 +1214,11 @@
   "ideas_triage_key_undo": "Undo drop",
   "ideas_triage_key_open": "Open source in a new tab",
   "ideas_triage_key_help": "Show or hide this list",
-  "ideas_triage_key_close": "Close this list"
+  "ideas_triage_key_close": "Close this list",
+  "sec_nudge_staff": "Add two-step sign-in to use the admin area.",
+  "sec_nudge_convenience": "Sign in with one tap and keep your channels safe: add a passkey.",
+  "sec_nudge_set_up": "Set up",
+  "sec_nudge_not_now": "Not now",
+  "sec_must_staff_admin": "Staff accounts need two-step sign-in to use the admin area. The rest of the app works without it.",
+  "checklist_secure_account": "Secure your account"
 }

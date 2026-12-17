@@ -27,6 +27,7 @@ class FakeRepo {
   sessions: Record<string, any> = {};
   orgs: Record<string, any> = {};
   passkeys: any[] = [];
+  channels = 0;
 
   async getUserSecurity(id: string) {
     return this.users[id] ? { ...this.users[id] } : null;
@@ -77,6 +78,9 @@ class FakeRepo {
   }
   async listPasskeys(id: string) {
     return this.passkeys.filter((p) => p.userId === id);
+  }
+  async countConnectedChannels(_orgId: string) {
+    return this.channels;
   }
   async countPasskeys(id: string) {
     return this.passkeys.filter((p) => p.userId === id).length;
@@ -466,5 +470,34 @@ describe('SecurityService: workspace requirement', () => {
     );
     expect(p.adminBlocked).toBe(false);
     expect(p.satisfied).toBe(true);
+  });
+
+  it('nudgeFor: old account nudged, young quiet account not, 3 channels yes, enrolled never', async () => {
+    const { svc, repo } = await setup();
+    const policy = { forceSetup: false };
+    const org = { id: 'o1' };
+    const old = { id: 'u1', twoFactorEnabledAt: null, createdAt: new Date(T0 - 9 * 86400000) };
+    const young = { id: 'u1', twoFactorEnabledAt: null, createdAt: new Date(T0 - 2 * 86400000) };
+    expect(await svc.nudgeFor(old, org, policy, T0)).toEqual({ enabled: false, nudge: true });
+    expect(await svc.nudgeFor(young, org, policy, T0)).toEqual({ enabled: false, nudge: false });
+    repo.channels = 3;
+    expect((await svc.nudgeFor(young, org, policy, T0)).nudge).toBe(true);
+    expect(await svc.nudgeFor({ ...old, twoFactorEnabledAt: new Date() }, org, policy, T0)).toEqual({
+      enabled: true,
+      nudge: false,
+    });
+    expect((await svc.nudgeFor(old, org, { forceSetup: true }, T0)).nudge).toBe(false);
+  });
+
+  it('nudgeFor: a passkey counts as enabled', async () => {
+    const { svc, repo } = await setup();
+    repo.passkeys.push({ id: 'p', userId: 'u1' });
+    const res = await svc.nudgeFor(
+      { id: 'u1', twoFactorEnabledAt: null, createdAt: new Date(T0 - 30 * 86400000) },
+      { id: 'o1' },
+      { forceSetup: false },
+      T0
+    );
+    expect(res).toEqual({ enabled: true, nudge: false });
   });
 });

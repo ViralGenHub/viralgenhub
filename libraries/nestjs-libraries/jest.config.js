@@ -19,6 +19,7 @@ module.exports = {
     '<rootDir>/libraries/helpers/src/auth/token.encryption.spec.ts',
     '<rootDir>/libraries/helpers/src/auth/purpose.tokens.spec.ts',
     '<rootDir>/libraries/helpers/src/auth/two.factor.spec.ts',
+    '<rootDir>/libraries/helpers/src/auth/two.factor.nudge.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/custom.fetch.func.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/early.access.intent.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/platform.status.spec.ts',

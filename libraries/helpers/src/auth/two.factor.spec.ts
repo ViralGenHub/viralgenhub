@@ -7,6 +7,7 @@ import {
   countryFromHeaders,
   describeUserAgent,
   evaluateTwoFactorPolicy,
+  shouldNudgeTwoFactor,
   generateRecoveryCodes,
   hashRecoveryCode,
   isLocked,
@@ -282,5 +283,42 @@ describe('small helpers', () => {
     expect(countryFromHeaders({ 'cf-ipcountry': 'gb' })).toBe('GB');
     expect(countryFromHeaders({ 'cf-ipcountry': 'XX' })).toBeNull();
     expect(countryFromHeaders({})).toBeNull();
+  });
+});
+
+describe('shouldNudgeTwoFactor', () => {
+  const base = {
+    hasTwoFactor: false,
+    forceSetup: false,
+    accountCreatedAt: new Date(T0 - 8 * DAY),
+    connectedChannels: 0,
+  };
+  it('nudges an account at least 7 days old', () => {
+    expect(shouldNudgeTwoFactor(base, T0)).toBe(true);
+    expect(
+      shouldNudgeTwoFactor({ ...base, accountCreatedAt: new Date(T0 - 7 * DAY) }, T0)
+    ).toBe(true);
+  });
+  it('leaves a new account with few channels alone', () => {
+    const fresh = { ...base, accountCreatedAt: new Date(T0 - 6 * DAY), connectedChannels: 2 };
+    expect(shouldNudgeTwoFactor(fresh, T0)).toBe(false);
+  });
+  it('nudges a new account once it has 3 connected channels', () => {
+    const fresh = { ...base, accountCreatedAt: new Date(T0 - DAY), connectedChannels: 3 };
+    expect(shouldNudgeTwoFactor(fresh, T0)).toBe(true);
+  });
+  it('never nudges someone who has 2FA or is already forced', () => {
+    expect(shouldNudgeTwoFactor({ ...base, hasTwoFactor: true }, T0)).toBe(false);
+    expect(shouldNudgeTwoFactor({ ...base, forceSetup: true }, T0)).toBe(false);
+  });
+  it('does not nudge when the account age is unknown and channels are few', () => {
+    expect(shouldNudgeTwoFactor({ ...base, accountCreatedAt: null }, T0)).toBe(false);
+  });
+  it('agrees with the policy: staff and org-required users are forced, not nudged', () => {
+    const staff = evaluateTwoFactorPolicy({ hasTwoFactor: false, isSuperAdmin: true, orgRequireSince: null }, T0);
+    expect(shouldNudgeTwoFactor({ ...base, forceSetup: staff.forceSetup }, T0)).toBe(false);
+    const plain = evaluateTwoFactorPolicy({ hasTwoFactor: false, isSuperAdmin: false, orgRequireSince: null }, T0);
+    expect(plain.forceSetup).toBe(false);
+    expect(shouldNudgeTwoFactor({ ...base, forceSetup: plain.forceSetup }, T0)).toBe(true);
   });
 });

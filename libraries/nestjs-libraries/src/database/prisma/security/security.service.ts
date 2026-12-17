@@ -17,6 +17,8 @@ import {
   checkTotp,
   describeUserAgent,
   evaluateTwoFactorPolicy,
+  NUDGE_MIN_ACCOUNT_DAYS,
+  shouldNudgeTwoFactor,
   generateRecoveryCodes,
   hashRecoveryCode,
   isLocked,
@@ -646,6 +648,41 @@ export class SecurityService {
       },
       now
     );
+  }
+
+  // Extra fields for /user/self: whether the person has any second step
+  // (authenticator app or passkey) and whether to show the soft nudge.
+  // The channel count (one query) only runs for a young account that has not
+  // already qualified by age.
+  async nudgeFor(
+    user: { id: string; twoFactorEnabledAt?: Date | null; createdAt?: Date | null },
+    org: { id: string } | null | undefined,
+    policy: { forceSetup: boolean },
+    now = Date.now()
+  ): Promise<{ enabled: boolean; nudge: boolean }> {
+    const enabled =
+      !!user.twoFactorEnabledAt || (await this.hasPasskey(user.id, now));
+    if (enabled || policy.forceSetup) {
+      return { enabled, nudge: false };
+    }
+    const old =
+      !!user.createdAt &&
+      now - new Date(user.createdAt).getTime() >=
+        NUDGE_MIN_ACCOUNT_DAYS * 24 * 60 * 60 * 1000;
+    const connectedChannels =
+      old || !org?.id ? 0 : await this._repo.countConnectedChannels(org.id);
+    return {
+      enabled,
+      nudge: shouldNudgeTwoFactor(
+        {
+          hasTwoFactor: enabled,
+          forceSetup: policy.forceSetup,
+          accountCreatedAt: user.createdAt ? new Date(user.createdAt) : null,
+          connectedChannels,
+        },
+        now
+      ),
+    };
   }
 
   async setOrgRequirement(orgId: string, enabled: boolean) {

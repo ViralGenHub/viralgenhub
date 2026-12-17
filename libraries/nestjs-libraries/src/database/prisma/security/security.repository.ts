@@ -13,7 +13,8 @@ export class SecurityRepository {
     private _passkey: PrismaRepository<'userPasskey'>,
     private _challenge: PrismaRepository<'webAuthnChallenge'>,
     private _org: PrismaRepository<'organization'>,
-    private _raw: PrismaRepository<'$executeRaw'>
+    private _raw: PrismaRepository<'$executeRaw'>,
+    private _integration: PrismaRepository<'integration'>
   ) {}
 
   // ---- user: two-factor state ----------------------------------------------
@@ -136,6 +137,20 @@ export class SecurityRepository {
     return this._passkey.model.userPasskey.findMany({
       where: { userId },
       orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  // Channels that are actually connected: not deleted, not disabled, not
+  // waiting for a re-connect or half-way through connecting.
+  countConnectedChannels(organizationId: string) {
+    return this._integration.model.integration.count({
+      where: {
+        organizationId,
+        deletedAt: null,
+        disabled: false,
+        refreshNeeded: false,
+        inBetweenSteps: false,
+      },
     });
   }
 

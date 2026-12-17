@@ -21,6 +21,10 @@ export const UserContext = createContext<
       streakSince: string | null;
       // security phase B5a: 2FA requirement for this person (see /user/self)
       security?: {
+        // has any second step (authenticator app or passkey)
+        enabled: boolean;
+        // show the soft "add two-step sign-in" banner
+        nudge: boolean;
         reason: 'org' | 'staff' | null;
         satisfied: boolean;
         blocked: boolean;
