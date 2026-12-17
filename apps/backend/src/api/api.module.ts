@@ -36,6 +36,7 @@ import { WebhookController } from '@gitroom/backend/api/routes/webhooks.controll
 import { SignatureController } from '@gitroom/backend/api/routes/signature.controller';
 import { AutopostController } from '@gitroom/backend/api/routes/autopost.controller';
 import { IdeasController } from '@gitroom/backend/api/routes/ideas.controller';
+import { HooksController } from '@gitroom/backend/api/routes/hooks.controller';
 import { SetsController } from '@gitroom/backend/api/routes/sets.controller';
 import { ThirdPartyController } from '@gitroom/backend/api/routes/third-party.controller';
 import { MonitorController } from '@gitroom/backend/api/routes/monitor.controller';
@@ -78,6 +79,7 @@ const authenticatedController = [
   AutopostController,
   SetsController,
   IdeasController,
+  HooksController,
   ThirdPartyController,
   OAuthAppController,
   ApprovedAppsController,

@@ -10,6 +10,7 @@ import { ExtractContentService } from '@gitroom/nestjs-libraries/openai/extract.
 import { CodesService } from '@gitroom/nestjs-libraries/services/codes.service';
 import { PublicIntegrationsController } from '@gitroom/backend/public-api/routes/v1/public.integrations.controller';
 import { PublicIdeasController } from '@gitroom/backend/public-api/routes/v1/public.ideas.controller';
+import { PublicHooksController } from '@gitroom/backend/public-api/routes/v1/public.hooks.controller';
 import { PublicOutcomesController } from '@gitroom/backend/public-api/routes/v1/public.outcomes.controller';
 import { PublicAuthMiddleware } from '@gitroom/backend/services/auth/public.auth.middleware';
 import { SuperAdminGuard } from '@gitroom/backend/services/auth/super.admin.guard';
@@ -17,6 +18,7 @@ import { SuperAdminGuard } from '@gitroom/backend/services/auth/super.admin.guar
 const authenticatedController = [
   PublicIntegrationsController,
   PublicIdeasController,
+  PublicHooksController,
   PublicOutcomesController,
 ];
 @Module({
