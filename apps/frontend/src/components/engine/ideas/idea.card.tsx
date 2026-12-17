@@ -252,7 +252,7 @@ export const IdeaCard: FC<{
                   <button
                     key={value}
                     type="button"
-                    className="text-start px-[8px] py-[6px] rounded-[6px] hover:bg-boxFocused"
+                    className="text-start px-[8px] py-[6px] rounded-[6px] hover:bg-boxHover"
                     onClick={() => {
                       setDropOpen(false);
                       onDrop(idea, value);

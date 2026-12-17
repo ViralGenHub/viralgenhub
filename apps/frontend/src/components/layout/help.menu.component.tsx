@@ -105,7 +105,7 @@ export const HelpMenuComponent = () => {
       target={l.href.startsWith('http') ? '_blank' : undefined}
       rel="noreferrer"
       onClick={() => setShow(false)}
-      className="block px-[16px] py-[10px] hover:bg-boxFocused transition-colors"
+      className="block px-[16px] py-[10px] hover:bg-boxHover transition-colors"
     >
       {l.label}
     </a>

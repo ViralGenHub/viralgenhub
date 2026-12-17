@@ -1248,5 +1248,6 @@
   "hooks_load_error": "Could not load hooks",
   "hooks_seen_times": "Seen {{n}} times",
   "hooks_seen_on": "Seen on",
+  "hooks_seen_once": "Seen once",
   "hooks_example": "Example"
 }

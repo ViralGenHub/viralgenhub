@@ -63,7 +63,7 @@ const Row: FC<{
       className={clsx(
         'flex gap-[10px] p-[8px] rounded-[10px] border cursor-pointer text-[13px]',
         selected
-          ? 'border-btnPrimary bg-boxFocused'
+          ? 'border-btnPrimary bg-boxHover ring-1 ring-btnPrimary'
           : 'border-newTableBorder bg-newBgColor hover:bg-boxHover'
       )}
     >

@@ -65,7 +65,9 @@ export const HookCard: FC<{
           {categoryLabel(hook.category)}
         </span>
         <span>
-          {t('hooks_seen_times', 'Seen {{n}} times', { n: hook.timesSeen })}
+          {hook.timesSeen === 1
+            ? t('hooks_seen_once', 'Seen once')
+            : t('hooks_seen_times', 'Seen {{n}} times', { n: hook.timesSeen })}
         </span>
       </div>
       {hook.whyItWorks && (
