@@ -33,6 +33,7 @@ export const MobileContinue: FC<{ signedIn: boolean }> = ({ signedIn }) => {
       try {
         const res = await fetch('/auth/mobile/peek', {
           method: 'POST',
+          headers: { 'x-vgh-mobile': '1' },
           body: JSON.stringify({ code }),
         });
         const body = await res.json().catch(() => null);
@@ -53,6 +54,7 @@ export const MobileContinue: FC<{ signedIn: boolean }> = ({ signedIn }) => {
     try {
       const res = await fetch('/auth/mobile/continue', {
         method: 'POST',
+        headers: { 'x-vgh-mobile': '1' },
         body: JSON.stringify({ code, next }),
       });
       const body = await res.json().catch(() => null);

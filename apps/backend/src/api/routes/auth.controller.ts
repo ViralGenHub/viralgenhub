@@ -48,6 +48,20 @@ import {
 } from '@gitroom/backend/services/auth/mobile.marker';
 import { FarcasterProvider } from '@gitroom/nestjs-libraries/integrations/social/farcaster.provider';
 
+// The public mobile hand-off endpoints only answer a JSON request that carries
+// x-vgh-mobile: 1. A cross-site page cannot send that header without a CORS
+// preflight (which only our own origins pass), and an HTML form cannot send
+// JSON. Refused before the code is touched, so it is not burned.
+export const requireMobileJson = (req: Request) => {
+  const type = String(req.headers?.['content-type'] || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  if (type !== 'application/json' || req.headers?.['x-vgh-mobile'] !== '1') {
+    throw new HttpException('bad_request', 400);
+  }
+};
+
 @ApiTags('Auth')
 @Controller('/auth')
 export class AuthController {
@@ -294,42 +308,38 @@ export class AuthController {
   }
 
   // Native app hand-off "login" (phone's browser to the app), public: trades a
-  // one-time code plus the app's PKCE verifier for a normal login session, then
-  // goes to `next` (a relative path only). Any problem sends the person to the
-  // sign-in page, never an error page. A wrong verifier burns the code; a
-  // "connect" code is refused here.
+  // one-time code plus the app's PKCE verifier for a normal login session.
+  // POST with a JSON body only (never a link that signs a browser in), and
+  // only with the x-vgh-mobile header (forces a CORS preflight cross-site).
+  // A wrong verifier burns the code; a "connect" code is refused here.
   @UseGuards(ThrottlerRealIpGuard)
   @Throttle({ default: { limit: 30, ttl: 900000 } })
-  @Get('/mobile/redeem')
+  @Post('/mobile/redeem')
   async mobileRedeem(
     @Req() req: Request,
-    @Query('code') code: string,
-    @Query('verifier') verifier: string,
-    @Query('next') next: string,
-    @Res({ passthrough: false }) response: Response,
+    @Body('code') code: string,
+    @Body('verifier') verifier: string,
+    @Res({ passthrough: true }) response: Response,
     @ClientIp() ip: string,
     @UserAgent() userAgent: string
   ) {
-    const front = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
-    const fail = () => {
-      response.setHeader('Cache-Control', 'no-store');
-      return response.redirect(302, `${front}/auth?error=handoff`);
-    };
+    requireMobileJson(req);
+    response.setHeader('Cache-Control', 'no-store');
+    let ok = false;
     try {
       const who = await this._mobileService.redeemLogin(code, verifier);
-      if (!who) {
-        return fail();
-      }
-      if (!(await this.startHandoffSession(req, response, ip, userAgent, who))) {
-        return fail();
-      }
-      // a normal sign-in is not part of a browser hand-off: no stale marker
-      clearMobileMarker(response);
-      response.setHeader('Cache-Control', 'no-store');
-      return response.redirect(302, `${front}${safeNextPath(next)}`);
+      ok =
+        !!who &&
+        (await this.startHandoffSession(req, response, ip, userAgent, who));
     } catch (e) {
-      return fail();
+      ok = false;
     }
+    if (!ok) {
+      throw new HttpException('invalid_or_expired', 404);
+    }
+    // a normal sign-in is not part of a browser hand-off: no stale marker
+    clearMobileMarker(response);
+    return { ok: true };
   }
 
   // Native app hand-off "connect" (app to the phone's browser), public. The web
@@ -338,7 +348,12 @@ export class AuthController {
   @UseGuards(ThrottlerRealIpGuard)
   @Throttle({ default: { limit: 30, ttl: 900000 } })
   @Post('/mobile/peek')
-  async mobilePeek(@Body('code') code: string, @Res({ passthrough: true }) response: Response) {
+  async mobilePeek(
+    @Req() req: Request,
+    @Body('code') code: string,
+    @Res({ passthrough: true }) response: Response
+  ) {
+    requireMobileJson(req);
     response.setHeader('Cache-Control', 'no-store');
     let found: { email: string; workspace: string } | null = null;
     try {
@@ -363,6 +378,7 @@ export class AuthController {
     @ClientIp() ip: string,
     @UserAgent() userAgent: string
   ) {
+    requireMobileJson(req);
     response.setHeader('Cache-Control', 'no-store');
     let ok = false;
     try {

@@ -1,4 +1,4 @@
-// GET /auth/mobile/redeem: the app hand-off. The heavy imports (providers,
+// POST /auth/mobile/redeem: the app hand-off. The heavy imports (providers,
 // email, Sentry) are not under test; nothing here connects to anything.
 jest.mock('@gitroom/backend/services/auth/auth.service', () => ({
   AuthService: class {},
@@ -56,10 +56,10 @@ const make = (
       this.redirected = { status, url };
     },
   };
-  const req: any = { headers: {}, cookies: {} };
-  const redeem = (q: { code?: string; verifier?: string; next?: string }) =>
-    controller.mobileRedeem(req, q.code as any, q.verifier as any, q.next as any, res, '1.2.3.4', 'UA');
-  const peek = (code?: string) => controller.mobilePeek(code as any, res);
+  const req: any = { headers: { 'content-type': 'application/json', 'x-vgh-mobile': '1' }, cookies: {} };
+  const redeem = (q: { code?: string; verifier?: string }) =>
+    controller.mobileRedeem(req, q.code as any, q.verifier as any, res, '1.2.3.4', 'UA');
+  const peek = (code?: string) => controller.mobilePeek(req, code as any, res);
   const cont = (code?: string, next?: string) =>
     controller.mobileContinue(req, code as any, next as any, res, '1.2.3.4', 'UA');
   return { controller, mobile, auth, res, redeem, peek, cont };
@@ -67,14 +67,14 @@ const make = (
 
 const WHO = { userId: 'u1', organizationId: 'org1' };
 
-describe('GET /auth/mobile/redeem (login)', () => {
+describe('POST /auth/mobile/redeem (login)', () => {
   beforeEach(() => {
     process.env.FRONTEND_URL = FRONT;
   });
 
-  it('passes the verifier on, signs in with the password-login cookie, sets showorg and goes to next', async () => {
+  it('passes the verifier on, signs in with the password-login cookie, sets showorg and answers {ok:true} (no redirect)', async () => {
     const { res, redeem, auth, mobile } = make(WHO);
-    await redeem({ code: 'c', verifier: 'v', next: '/launches' });
+    expect(await redeem({ code: 'c', verifier: 'v' })).toEqual({ ok: true });
     expect(mobile.redeemLogin).toHaveBeenCalledWith('c', 'v');
     expect(auth.startMobileSession).toHaveBeenCalledWith('u1', expect.objectContaining({ ip: '1.2.3.4', userAgent: 'UA' }));
     expect(res.cookies.auth.value).toBe('jwt1');
@@ -84,45 +84,90 @@ describe('GET /auth/mobile/redeem (login)', () => {
     expect(res.cookies.showorg.value).toBe('org1');
     expect(res.cookies.showorg.opts.httpOnly).toBe(true);
     expect(res.cookies.showorg.opts.sameSite).toBe('lax');
-    expect(res.redirected).toEqual({ status: 302, url: `${FRONT}/launches` });
+    expect(res.redirected).toBeNull();
     expect(res.cookies.vgh_mobile).toBeUndefined();
   });
 
   it('sets no showorg when the user is no longer a member', async () => {
     const { res, redeem } = make(WHO, undefined, null);
-    await redeem({ code: 'c', verifier: 'v', next: '/launches' });
+    await redeem({ code: 'c', verifier: 'v' });
     expect(res.cookies.auth.value).toBe('jwt1');
     expect(res.cookies.showorg).toBeUndefined();
   });
 
-  it('falls back to "/" for an unsafe next', async () => {
-    for (const next of ['//evil.test', '/\\evil.test', 'https://evil.test', undefined]) {
-      const { res, redeem } = make(WHO);
-      await redeem({ code: 'c', verifier: 'v', next });
-      expect(res.redirected.url).toBe(`${FRONT}/`);
-    }
-  });
-
-  it('a refused code (wrong verifier, connect code, used, expired) goes to /auth?error=handoff with no session', async () => {
+  it('a refused code (wrong verifier, connect code, used, expired) is 404 invalid_or_expired with no session', async () => {
     const { res, redeem, auth } = make(null);
-    await redeem({ code: 'bad', verifier: 'v', next: '/launches' });
-    expect(res.redirected).toEqual({ status: 302, url: `${FRONT}/auth?error=handoff` });
+    await expect(redeem({ code: 'bad', verifier: 'v' })).rejects.toMatchObject({ status: 404, message: 'invalid_or_expired' });
     expect(auth.startMobileSession).not.toHaveBeenCalled();
     expect(res.cookies.auth).toBeUndefined();
   });
 
+  it('a wrong verifier still goes through redeemLogin (which burns the code) and is refused', async () => {
+    const { redeem, mobile } = make(null);
+    await expect(redeem({ code: 'c', verifier: 'wrong' })).rejects.toMatchObject({ status: 404 });
+    expect(mobile.redeemLogin).toHaveBeenCalledWith('c', 'wrong');
+  });
+
+  it('is single use: the second redeem of the same code is refused', async () => {
+    const { redeem, mobile } = make(WHO);
+    mobile.redeemLogin.mockResolvedValueOnce(WHO).mockResolvedValueOnce(null);
+    expect(await redeem({ code: 'c', verifier: 'v' })).toEqual({ ok: true });
+    await expect(redeem({ code: 'c', verifier: 'v' })).rejects.toMatchObject({ status: 404 });
+  });
+
   it('refuses a deactivated or disabled account (no session started)', async () => {
     const { res, redeem } = make(WHO, null);
-    await redeem({ code: 'c', verifier: 'v', next: '/launches' });
-    expect(res.redirected.url).toBe(`${FRONT}/auth?error=handoff`);
+    await expect(redeem({ code: 'c', verifier: 'v' })).rejects.toMatchObject({ status: 404 });
     expect(res.cookies.auth).toBeUndefined();
   });
 
-  it('never throws', async () => {
-    const { res, redeem, auth } = make(WHO);
+  it('a database error is a 404, not a 500', async () => {
+    const { redeem, auth } = make(WHO);
     auth.startMobileSession.mockRejectedValue(new Error('db down'));
-    await redeem({ code: 'c', verifier: 'v' });
-    expect(res.redirected.url).toBe(`${FRONT}/auth?error=handoff`);
+    await expect(redeem({ code: 'c', verifier: 'v' })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('the old GET route no longer exists', () => {
+    const { RequestMethod } = require('@nestjs/common');
+    const proto: any = AuthController.prototype;
+    const routes = Object.getOwnPropertyNames(proto)
+      .filter((n) => n !== 'constructor')
+      .map((n) => ({
+        path: Reflect.getMetadata('path', proto[n]),
+        method: Reflect.getMetadata('method', proto[n]),
+      }))
+      .filter((r) => r.path === '/mobile/redeem');
+    expect(routes).toEqual([{ path: '/mobile/redeem', method: RequestMethod.POST }]);
+  });
+});
+
+describe('the three public mobile endpoints need JSON plus x-vgh-mobile', () => {
+  const bad: [string, Record<string, string>][] = [
+    ['no x-vgh-mobile header', { 'content-type': 'application/json' }],
+    ['wrong header value', { 'content-type': 'application/json', 'x-vgh-mobile': '0' }],
+    ['form-encoded body', { 'content-type': 'application/x-www-form-urlencoded', 'x-vgh-mobile': '1' }],
+    ['text/plain body', { 'content-type': 'text/plain', 'x-vgh-mobile': '1' }],
+    ['no content type', { 'x-vgh-mobile': '1' }],
+  ];
+  for (const [name, headers] of bad) {
+    it(`refuses with 400 and does not burn the code: ${name}`, async () => {
+      const m = make(WHO);
+      const req: any = { headers, cookies: {} };
+      const c = m.controller;
+      await expect(c.mobileRedeem(req, 'c', 'v', m.res, 'ip', 'UA')).rejects.toMatchObject({ status: 400 });
+      await expect(c.mobilePeek(req, 'c', m.res)).rejects.toMatchObject({ status: 400 });
+      await expect(c.mobileContinue(req, 'c', '/x', m.res, 'ip', 'UA')).rejects.toMatchObject({ status: 400 });
+      expect(m.mobile.redeemLogin).not.toHaveBeenCalled();
+      expect(m.mobile.peekConnect).not.toHaveBeenCalled();
+      expect(m.mobile.continueConnect).not.toHaveBeenCalled();
+      expect(m.auth.startMobileSession).not.toHaveBeenCalled();
+    });
+  }
+
+  it('accepts application/json with a charset parameter', async () => {
+    const m = make(WHO);
+    const req: any = { headers: { 'content-type': 'application/json; charset=utf-8', 'x-vgh-mobile': '1' }, cookies: {} };
+    expect(await m.controller.mobilePeek(req, 'c', m.res)).toEqual({ email: 'j***@gmail.com', workspace: 'Acme' });
   });
 });
 
