@@ -45,6 +45,7 @@ import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
 import { MobileService } from '@gitroom/nestjs-libraries/database/prisma/mobile/mobile.service';
 import {
+  MobileHandoffDto,
   RemoveUserDeviceDto,
   UserDeviceDto,
 } from '@gitroom/nestjs-libraries/dtos/users/user.device.dto';
@@ -75,11 +76,15 @@ export class UsersController {
   ) {}
 
   // ---- native app ---------------------------------------------------------------
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 60, ttl: 3600000 } })
   @Post('/devices')
   registerDevice(@GetUserFromRequest() user: User, @Body() body: UserDeviceDto) {
     return this._mobileService.registerDevice(user.id, body);
   }
 
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 60, ttl: 3600000 } })
   @Post('/devices/remove')
   removeDevice(
     @GetUserFromRequest() user: User,
@@ -88,16 +93,28 @@ export class UsersController {
     return this._mobileService.removeDevice(user.id, body.token);
   }
 
-  // one-time code (60 s, single use) that signs the same user in elsewhere
+  // One-time code (60 s, single use) that signs the same user in elsewhere.
+  // purpose "login": the phone's browser hands a session to the app (needs the
+  // app's PKCE challenge). purpose "connect": the app hands a session to the
+  // phone's browser (a bearer link; the web page asks before signing in).
   @UseGuards(ThrottlerRealIpGuard)
   @Throttle({ default: { limit: 30, ttl: 3600000 } })
   @Post('/mobile/handoff')
-  mobileHandoff(@GetUserFromRequest() user: User, @Req() req: Request) {
+  mobileHandoff(
+    @GetUserFromRequest() user: User,
+    @GetOrgFromRequest() organization: Organization,
+    @Body() body: MobileHandoffDto,
+    @Req() req: Request
+  ) {
     // a staff member viewing as someone else never mints a real session for them
     if (req.cookies?.impersonate || req.headers?.impersonate) {
       throw new HttpForbiddenException();
     }
-    return this._mobileService.createHandoff(user.id);
+    return this._mobileService.createHandoff(user.id, {
+      purpose: body.purpose,
+      challenge: body.challenge,
+      organizationId: organization?.id ?? null,
+    });
   }
 
   @Get('/chatbase-token')

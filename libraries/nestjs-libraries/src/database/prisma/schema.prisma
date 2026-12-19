@@ -2202,7 +2202,14 @@ model MobileHandoff {
   expiresAt DateTime
   usedAt    DateTime?
   createdAt DateTime  @default(now())
+  // "login" (browser to app, needs the PKCE verifier) or "connect" (app to browser)
+  purpose        String  @default("login")
+  // login only: base64url(sha256(verifier)) the app made up
+  challenge      String?
+  // the workspace the caller was in, restored with the showorg cookie
+  organizationId String?
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([expiresAt])
+  @@index([userId])
 }

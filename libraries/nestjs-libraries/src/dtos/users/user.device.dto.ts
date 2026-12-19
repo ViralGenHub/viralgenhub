@@ -31,3 +31,14 @@ export class RemoveUserDeviceDto {
   })
   token: string;
 }
+
+export class MobileHandoffDto {
+  @IsIn(['login', 'connect'])
+  purpose: 'login' | 'connect';
+
+  // base64url(sha256(verifier)), 43 characters; required for "login"
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  challenge?: string;
+}

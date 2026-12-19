@@ -1,6 +1,8 @@
 // Helpers for the native app shell (Expo WebView app). Pure, no browser or
 // server imports, so the backend and the frontend share them.
 
+import { getCookieUrlFromDomain } from '@gitroom/helpers/subdomain/subdomain.management';
+
 export const NATIVE_APP_UA_MARKER = 'ViralGenHubApp/';
 
 // the app adds `ViralGenHubApp/<version>` to the WebView user agent
@@ -27,6 +29,40 @@ export const safeNextPath = (next?: unknown): string => {
 export type MobileMarker = 'login' | 'connect';
 
 export const MOBILE_MARKER_COOKIE = 'vgh_mobile';
+// the app's PKCE challenge, kept next to the marker with the same lifetime
+export const MOBILE_CHALLENGE_COOKIE = 'vgh_mobile_challenge';
+export const MOBILE_MARKER_PATH = '/';
+export const MOBILE_MARKER_MAX_AGE_S = 10 * 60;
+
+// One definition of where the marker cookies live, so whoever sets it (backend,
+// proxy, browser script) and whoever clears it use the same attributes. A
+// `domain` is only used when the site has a registrable domain (".example.com");
+// on localhost or an IP the cookie stays host-only everywhere.
+export const mobileMarkerCookieDomain = (hostOrUrl?: string | null) => {
+  if (!hostOrUrl) {
+    return undefined;
+  }
+  const d = getCookieUrlFromDomain(hostOrUrl);
+  return d && d.startsWith('.') ? d : undefined;
+};
+
+// PKCE: challenge = base64url(sha256(verifier)), no padding = 43 characters
+export const CHALLENGE_SHAPE = /^[A-Za-z0-9_-]{43}$/;
+export const isValidChallenge = (c: unknown): c is string =>
+  typeof c === 'string' && CHALLENGE_SHAPE.test(c);
+
+// the OAuth providers the sign-in page can start by itself
+export const MOBILE_VIA_PROVIDERS = ['GOOGLE', 'GITHUB', 'APPLE', 'GENERIC'] as const;
+export type MobileViaProvider = (typeof MOBILE_VIA_PROVIDERS)[number];
+export const parseVia = (v?: unknown): MobileViaProvider | null =>
+  typeof v === 'string' &&
+  (MOBILE_VIA_PROVIDERS as readonly string[]).includes(v.toUpperCase())
+    ? (v.toUpperCase() as MobileViaProvider)
+    : null;
+
+export type HandoffPurpose = 'login' | 'connect';
+export const parseHandoffPurpose = (v?: unknown): HandoffPurpose | null =>
+  v === 'login' || v === 'connect' ? v : null;
 
 export const parseMobileMarker = (value?: unknown): MobileMarker | null =>
   value === 'login' || value === 'connect' ? value : null;

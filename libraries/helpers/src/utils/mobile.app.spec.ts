@@ -1,7 +1,12 @@
 import {
   isNativeAppUserAgent,
+  isValidChallenge,
+  MOBILE_MARKER_MAX_AGE_S,
+  mobileMarkerCookieDomain,
   parseComposeQuery,
+  parseHandoffPurpose,
   parseMobileMarker,
+  parseVia,
   safeNextPath,
 } from './mobile.app';
 
@@ -66,5 +71,34 @@ describe('parseComposeQuery', () => {
     const q = parseComposeQuery({ compose: '1', media, text: 'x'.repeat(9000) })!;
     expect(q.media).toHaveLength(10);
     expect(q.text).toHaveLength(5000);
+  });
+});
+
+describe('hand-off helpers', () => {
+  it('accepts only a 43 character base64url challenge', () => {
+    expect(isValidChallenge('A'.repeat(43))).toBe(true);
+    expect(isValidChallenge('a-_9'.repeat(10) + 'abc')).toBe(true);
+    expect(isValidChallenge('A'.repeat(42))).toBe(false);
+    expect(isValidChallenge('A'.repeat(44))).toBe(false);
+    expect(isValidChallenge('+'.repeat(43))).toBe(false);
+    expect(isValidChallenge(undefined)).toBe(false);
+  });
+
+  it('parses via and purpose', () => {
+    expect(parseVia('google')).toBe('GOOGLE');
+    expect(parseVia('GITHUB')).toBe('GITHUB');
+    expect(parseVia('FARCASTER')).toBeNull();
+    expect(parseVia('x/../y')).toBeNull();
+    expect(parseHandoffPurpose('login')).toBe('login');
+    expect(parseHandoffPurpose('connect')).toBe('connect');
+    expect(parseHandoffPurpose('admin')).toBeNull();
+  });
+
+  it('marker cookie: 10 minutes, one shared domain rule', () => {
+    expect(MOBILE_MARKER_MAX_AGE_S).toBe(600);
+    expect(mobileMarkerCookieDomain('https://app.example.com')).toBe('.example.com');
+    expect(mobileMarkerCookieDomain('app.example.com')).toBe('.example.com');
+    expect(mobileMarkerCookieDomain('localhost')).toBeUndefined();
+    expect(mobileMarkerCookieDomain(undefined)).toBeUndefined();
   });
 });

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpException,
   Param,
   Post,
   Query,
@@ -40,11 +41,11 @@ import { Provider } from '@prisma/client';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 import * as Sentry from '@sentry/nestjs';
 import { MobileService } from '@gitroom/nestjs-libraries/database/prisma/mobile/mobile.service';
+import { safeNextPath } from '@gitroom/helpers/utils/mobile.app';
 import {
-  MOBILE_MARKER_COOKIE,
-  parseMobileMarker,
-  safeNextPath,
-} from '@gitroom/helpers/utils/mobile.app';
+  clearMobileMarker,
+  setMobileMarker,
+} from '@gitroom/backend/services/auth/mobile.marker';
 import { FarcasterProvider } from '@gitroom/nestjs-libraries/integrations/social/farcaster.provider';
 
 @ApiTags('Auth')
@@ -251,17 +252,60 @@ export class AuthController {
     };
   }
 
-  // Native app hand-off, public (no session yet): trades a one-time code for a
-  // normal login session, then goes to `next` (a relative path only).
-  // Any problem sends the person to the sign-in page, never an error page.
+  private setShowOrg(response: Response, organizationId: string) {
+    response.cookie('showorg', organizationId, {
+      domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+      ...(!process.env.NOT_SECURED
+        ? { secure: true, httpOnly: true, sameSite: 'lax' }
+        : {}),
+      expires: new Date(Date.now() + 1000 * 60 * 60 * 24 * 365),
+    });
+    if (process.env.NOT_SECURED) {
+      response.header('showorg', organizationId);
+    }
+  }
+
+  // Starts the session for a redeemed hand-off and puts the person back in the
+  // workspace they were in (only if they are still a member). False if the
+  // account may not sign in.
+  private async startHandoffSession(
+    req: Request,
+    response: Response,
+    ip: string,
+    userAgent: string,
+    who: { userId: string; organizationId: string | null }
+  ) {
+    const session = await this._authService.startMobileSession(
+      who.userId,
+      this.meta(req, ip, userAgent)
+    );
+    if (!session?.jwt) {
+      return false;
+    }
+    this.finish(response, session as LoginOutcome);
+    const org = await this._mobileService.workspaceIfMember(
+      who.userId,
+      who.organizationId
+    );
+    if (org) {
+      this.setShowOrg(response, org);
+    }
+    return true;
+  }
+
+  // Native app hand-off "login" (phone's browser to the app), public: trades a
+  // one-time code plus the app's PKCE verifier for a normal login session, then
+  // goes to `next` (a relative path only). Any problem sends the person to the
+  // sign-in page, never an error page. A wrong verifier burns the code; a
+  // "connect" code is refused here.
   @UseGuards(ThrottlerRealIpGuard)
   @Throttle({ default: { limit: 30, ttl: 900000 } })
   @Get('/mobile/redeem')
   async mobileRedeem(
     @Req() req: Request,
     @Query('code') code: string,
+    @Query('verifier') verifier: string,
     @Query('next') next: string,
-    @Query('mobile') mobile: string,
     @Res({ passthrough: false }) response: Response,
     @ClientIp() ip: string,
     @UserAgent() userAgent: string
@@ -272,35 +316,70 @@ export class AuthController {
       return response.redirect(302, `${front}/auth?error=handoff`);
     };
     try {
-      const userId = await this._mobileService.redeemHandoff(code);
-      if (!userId) {
+      const who = await this._mobileService.redeemLogin(code, verifier);
+      if (!who) {
         return fail();
       }
-      const session = await this._authService.startMobileSession(
-        userId,
-        this.meta(req, ip, userAgent)
-      );
-      if (!session?.jwt) {
+      if (!(await this.startHandoffSession(req, response, ip, userAgent, who))) {
         return fail();
       }
-      this.finish(response, session as LoginOutcome);
-
-      // the connect flow runs in the phone's browser: remember that, so the
-      // web app sends it to /mobile/return when the channel is connected
-      if (parseMobileMarker(mobile) === 'connect') {
-        response.cookie(MOBILE_MARKER_COOKIE, 'connect', {
-          domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
-          ...(!process.env.NOT_SECURED ? { secure: true, sameSite: 'lax' } : {}),
-          // readable by the web app on purpose; holds no secret
-          httpOnly: false,
-          expires: new Date(Date.now() + 1000 * 60 * 30),
-        });
-      }
+      // a normal sign-in is not part of a browser hand-off: no stale marker
+      clearMobileMarker(response);
       response.setHeader('Cache-Control', 'no-store');
       return response.redirect(302, `${front}${safeNextPath(next)}`);
     } catch (e) {
       return fail();
     }
+  }
+
+  // Native app hand-off "connect" (app to the phone's browser), public. The web
+  // page /mobile/continue first asks who the code signs in (peek, nothing is
+  // consumed), and only a tap on Continue consumes it.
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 30, ttl: 900000 } })
+  @Post('/mobile/peek')
+  async mobilePeek(@Body('code') code: string, @Res({ passthrough: true }) response: Response) {
+    response.setHeader('Cache-Control', 'no-store');
+    let found: { email: string; workspace: string } | null = null;
+    try {
+      found = await this._mobileService.peekConnect(code);
+    } catch (e) {
+      found = null;
+    }
+    if (!found) {
+      throw new HttpException('invalid_or_expired', 404);
+    }
+    return found;
+  }
+
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 30, ttl: 900000 } })
+  @Post('/mobile/continue')
+  async mobileContinue(
+    @Req() req: Request,
+    @Body('code') code: string,
+    @Body('next') next: string,
+    @Res({ passthrough: true }) response: Response,
+    @ClientIp() ip: string,
+    @UserAgent() userAgent: string
+  ) {
+    response.setHeader('Cache-Control', 'no-store');
+    let ok = false;
+    try {
+      const who = await this._mobileService.continueConnect(code);
+      ok =
+        !!who &&
+        (await this.startHandoffSession(req, response, ip, userAgent, who));
+    } catch (e) {
+      ok = false;
+    }
+    if (!ok) {
+      throw new HttpException('invalid_or_expired', 404);
+    }
+    // the channel connect runs in this browser: when it finishes the web app
+    // sends the phone back to the app (see /mobile/return)
+    setMobileMarker(response, 'connect');
+    return { next: safeNextPath(next) };
   }
 
   @Get('/oauth-mobile-callback')

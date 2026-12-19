@@ -1,10 +1,12 @@
 import 'reflect-metadata';
+import { createHash } from 'crypto';
 import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 import {
   HANDOFF_TTL_MS,
   hashHandoffCode,
   MAX_DEVICES_PER_USER,
+  maskEmail,
   MobileService,
 } from './mobile.service';
 import { UserDeviceDto } from '@gitroom/nestjs-libraries/dtos/users/user.device.dto';
@@ -43,8 +45,21 @@ const makeRepo = () => {
       const i = devices.findIndex((x) => x.userId === userId && x.token === token);
       if (i >= 0) devices.splice(i, 1);
     },
-    createHandoff: async (userId: string, codeHash: string, expiresAt: Date) => {
-      handoffs.push({ id: `h${handoffs.length + 1}`, userId, codeHash, expiresAt, usedAt: null });
+    createHandoff: async (d: any) => {
+      handoffs.push({ id: `h${handoffs.length + 1}`, usedAt: null, challenge: null, organizationId: null, ...d });
+    },
+    deleteHandoffsForUser: async (userId: string) => {
+      for (let i = handoffs.length - 1; i >= 0; i--) {
+        if (handoffs[i].userId === userId) handoffs.splice(i, 1);
+      }
+    },
+    users: { u1: { id: 'u1', email: 'joseph@gmail.com' } } as Record<string, any>,
+    members: { u1: [{ id: 'o1', name: 'Acme' }, { id: 'o2', name: 'Other' }] } as Record<string, any[]>,
+    getSignableUser: async (userId: string) => repo.users[userId] || null,
+    memberWorkspace: async (userId: string, orgId?: string | null) => {
+      const rows = repo.members[userId] || [];
+      const hit = orgId ? rows.find((r: any) => r.id === orgId) : undefined;
+      return { isMember: !!hit, id: (hit || rows[0])?.id ?? null, name: (hit || rows[0])?.name ?? '' };
     },
     findHandoff: async (codeHash: string) =>
       handoffs.find((h) => h.codeHash === codeHash) || null,
@@ -114,51 +129,162 @@ describe('MobileService devices', () => {
   });
 });
 
-describe('MobileService handoff', () => {
-  it('creates a 32-byte code, stores only its hash, valid 60 s', async () => {
+const verifierOf = (n = 1) => `verifier-${n}-`.padEnd(50, 'x');
+const challengeOf = (v: string) => createHash('sha256').update(v).digest('base64url');
+
+describe('MobileService handoff: login', () => {
+  const login = async (svc: MobileService, v = verifierOf(), now = new Date(), org: string | null = 'o1') =>
+    (await svc.createHandoff('u1', { purpose: 'login', challenge: challengeOf(v), organizationId: org }, now)).code;
+
+  it('creates a 32-byte code, stores only its hash, the challenge and the workspace, valid 60 s', async () => {
     const repo = makeRepo();
     const svc = new MobileService(repo);
     const now = new Date('2026-12-19T10:00:00Z');
-    const { code } = await svc.createHandoff('u1', now);
+    const code = await login(svc, verifierOf(), now);
     expect(Buffer.from(code, 'base64url')).toHaveLength(32);
     expect(repo.handoffs[0].codeHash).toBe(hashHandoffCode(code));
     expect(JSON.stringify(repo.handoffs)).not.toContain(code);
+    expect(repo.handoffs[0].purpose).toBe('login');
+    expect(repo.handoffs[0].challenge).toBe(challengeOf(verifierOf()));
+    expect(repo.handoffs[0].organizationId).toBe('o1');
     expect(repo.handoffs[0].expiresAt.getTime() - now.getTime()).toBe(HANDOFF_TTL_MS);
   });
 
-  it('redeems once, for the right user', async () => {
-    const repo = makeRepo();
-    const svc = new MobileService(repo);
-    const now = new Date();
-    const { code } = await svc.createHandoff('u1', now);
-    expect(await svc.redeemHandoff(code, now)).toBe('u1');
+  it('requires a purpose, and a well-formed challenge for login', async () => {
+    const svc = new MobileService(makeRepo());
+    await expect(svc.createHandoff('u1', {} as any)).rejects.toThrow();
+    await expect(svc.createHandoff('u1', { purpose: 'other' } as any)).rejects.toThrow();
+    await expect(svc.createHandoff('u1', { purpose: 'login' })).rejects.toThrow();
+    await expect(svc.createHandoff('u1', { purpose: 'login', challenge: 'short' })).rejects.toThrow();
+    await expect(svc.createHandoff('u1', { purpose: 'login', challenge: '+'.repeat(43) })).rejects.toThrow();
   });
 
-  it('refuses a reused code', async () => {
+  it('redeems once with the right verifier, returning the user and workspace', async () => {
     const repo = makeRepo();
     const svc = new MobileService(repo);
     const now = new Date();
-    const { code } = await svc.createHandoff('u1', now);
-    expect(await svc.redeemHandoff(code, now)).toBe('u1');
-    expect(await svc.redeemHandoff(code, now)).toBeNull();
+    const code = await login(svc, verifierOf(), now);
+    expect(await svc.redeemLogin(code, verifierOf(), now)).toEqual({ userId: 'u1', organizationId: 'o1' });
+    expect(await svc.redeemLogin(code, verifierOf(), now)).toBeNull();
+  });
+
+  it('a wrong or missing verifier is refused and the code is burned', async () => {
+    for (const bad of [verifierOf(2), undefined, '', 'short', ['x'] as any]) {
+      const repo = makeRepo();
+      const svc = new MobileService(repo);
+      const now = new Date();
+      const code = await login(svc, verifierOf(), now);
+      expect(await svc.redeemLogin(code, bad, now)).toBeNull();
+      // even the right verifier now fails: the code was invalidated
+      expect(await svc.redeemLogin(code, verifierOf(), now)).toBeNull();
+    }
   });
 
   it('refuses an expired code', async () => {
-    const repo = makeRepo();
-    const svc = new MobileService(repo);
+    const svc = new MobileService(makeRepo());
     const now = new Date('2026-12-19T10:00:00Z');
-    const { code } = await svc.createHandoff('u1', now);
+    const code = await login(svc, verifierOf(), now);
     const later = new Date(now.getTime() + HANDOFF_TTL_MS + 1);
-    expect(await svc.redeemHandoff(code, later)).toBeNull();
+    expect(await svc.redeemLogin(code, verifierOf(), later)).toBeNull();
   });
 
   it('refuses unknown, malformed and non-string codes', async () => {
+    const svc = new MobileService(makeRepo());
+    await login(svc);
+    expect(await svc.redeemLogin('A'.repeat(43), verifierOf())).toBeNull();
+    expect(await svc.redeemLogin('short', verifierOf())).toBeNull();
+    expect(await svc.redeemLogin(undefined, verifierOf())).toBeNull();
+    expect(await svc.redeemLogin(['x'] as any, verifierOf())).toBeNull();
+  });
+
+  it('a connect code is refused at login redeem and is not burned by it', async () => {
     const repo = makeRepo();
     const svc = new MobileService(repo);
-    await svc.createHandoff('u1');
-    expect(await svc.redeemHandoff('A'.repeat(43))).toBeNull();
-    expect(await svc.redeemHandoff('short')).toBeNull();
-    expect(await svc.redeemHandoff(undefined)).toBeNull();
-    expect(await svc.redeemHandoff(['x'] as any)).toBeNull();
+    const { code } = await svc.createHandoff('u1', { purpose: 'connect', organizationId: 'o1' });
+    expect(await svc.redeemLogin(code, verifierOf())).toBeNull();
+    expect(repo.handoffs[0].usedAt).toBeNull();
+    expect(await svc.continueConnect(code)).toEqual({ userId: 'u1', organizationId: 'o1' });
+  });
+});
+
+describe('MobileService handoff: connect', () => {
+  it('has no challenge', async () => {
+    const repo = makeRepo();
+    const svc = new MobileService(repo);
+    await svc.createHandoff('u1', { purpose: 'connect', challenge: challengeOf('x'), organizationId: 'o2' });
+    expect(repo.handoffs[0].purpose).toBe('connect');
+    expect(repo.handoffs[0].challenge).toBeNull();
+  });
+
+  it('peek shows a masked email and the workspace name and does not consume', async () => {
+    const repo = makeRepo();
+    const svc = new MobileService(repo);
+    const { code } = await svc.createHandoff('u1', { purpose: 'connect', organizationId: 'o2' });
+    expect(await svc.peekConnect(code)).toEqual({ email: 'j***@gmail.com', workspace: 'Other' });
+    expect(await svc.peekConnect(code)).toEqual({ email: 'j***@gmail.com', workspace: 'Other' });
+    expect(repo.handoffs[0].usedAt).toBeNull();
+    expect(await svc.continueConnect(code)).not.toBeNull();
+  });
+
+  it('peek falls back to the first workspace when the stored one is gone', async () => {
+    const svc = new MobileService(makeRepo());
+    const { code } = await svc.createHandoff('u1', { purpose: 'connect', organizationId: 'gone' });
+    expect((await svc.peekConnect(code))!.workspace).toBe('Acme');
+  });
+
+  it('peek refuses used, expired, login-purpose, unknown and disabled-user codes', async () => {
+    const repo = makeRepo();
+    const svc = new MobileService(repo);
+    const now = new Date('2026-12-19T10:00:00Z');
+    const { code } = await svc.createHandoff('u1', { purpose: 'connect' }, now);
+    expect(await svc.peekConnect(code, new Date(now.getTime() + HANDOFF_TTL_MS + 1))).toBeNull();
+    expect(await svc.peekConnect('A'.repeat(43), now)).toBeNull();
+    const l = await svc.createHandoff('u1', { purpose: 'login', challenge: challengeOf('v') }, now);
+    expect(await svc.peekConnect(l.code, now)).toBeNull();
+    await svc.continueConnect(code, now);
+    expect(await svc.peekConnect(code, now)).toBeNull();
+    const c2 = await svc.createHandoff('u1', { purpose: 'connect' }, now);
+    delete repo.users.u1;
+    expect(await svc.peekConnect(c2.code, now)).toBeNull();
+  });
+
+  it('continue consumes the code exactly once', async () => {
+    const svc = new MobileService(makeRepo());
+    const { code } = await svc.createHandoff('u1', { purpose: 'connect', organizationId: 'o1' });
+    expect(await svc.continueConnect(code)).toEqual({ userId: 'u1', organizationId: 'o1' });
+    expect(await svc.continueConnect(code)).toBeNull();
+  });
+
+  it('continue refuses a login code', async () => {
+    const svc = new MobileService(makeRepo());
+    const { code } = await svc.createHandoff('u1', { purpose: 'login', challenge: challengeOf('v') });
+    expect(await svc.continueConnect(code)).toBeNull();
+  });
+});
+
+describe('MobileService workspace and revoke', () => {
+  it('returns the workspace only for a current member', async () => {
+    const svc = new MobileService(makeRepo());
+    expect(await svc.workspaceIfMember('u1', 'o1')).toBe('o1');
+    expect(await svc.workspaceIfMember('u1', 'someone-elses')).toBeNull();
+    expect(await svc.workspaceIfMember('u1', null)).toBeNull();
+    expect(await svc.workspaceIfMember('u2', 'o1')).toBeNull();
+  });
+
+  it('deleteHandoffsForUser removes that user\'s codes only', async () => {
+    const repo = makeRepo();
+    const svc = new MobileService(repo);
+    await svc.createHandoff('u1', { purpose: 'connect' });
+    await svc.createHandoff('u2', { purpose: 'connect' });
+    await svc.deleteHandoffsForUser('u1');
+    expect(repo.handoffs.map((h: any) => h.userId)).toEqual(['u2']);
+  });
+});
+
+describe('maskEmail', () => {
+  it('keeps the first letter and the domain', () => {
+    expect(maskEmail('joseph@gmail.com')).toBe('j***@gmail.com');
+    expect(maskEmail('a@b.co')).toBe('a***@b.co');
+    expect(maskEmail('nonsense')).toBe('***');
   });
 });
