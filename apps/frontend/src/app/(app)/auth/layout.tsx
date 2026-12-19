@@ -8,6 +8,11 @@ import { LogoTextComponent } from '@gitroom/frontend/components/ui/logo-text.com
 import { MantineWrapper } from '@gitroom/react/helpers/mantine.wrapper';
 import { Toaster } from '@gitroom/react/toaster/toaster';
 const ReturnUrlComponent = loadDynamic(() => import('./return.url.component'));
+const MobileMarkerCapture = loadDynamic(() =>
+  import('@gitroom/frontend/components/mobile/mobile.marker.capture').then(
+    (m) => m.MobileMarkerCapture
+  )
+);
 export default async function AuthLayout({
   children,
 }: {
@@ -21,6 +26,7 @@ export default async function AuthLayout({
       <div className="bg-[#0E0E0E] flex flex-1 p-[12px] gap-[12px] min-h-screen w-screen text-white">
         {/*<style>{`html, body {overflow-x: hidden;}`}</style>*/}
         <ReturnUrlComponent />
+        <MobileMarkerCapture />
         <div className="flex flex-col py-[40px] px-[20px] flex-1 lg:w-[600px] lg:flex-none rounded-[12px] text-white p-[12px] bg-[#1A1919]">
           <div className="w-full max-w-[440px] mx-auto justify-center gap-[20px] h-full flex flex-col text-white">
             <LogoTextComponent />

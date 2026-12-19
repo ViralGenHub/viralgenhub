@@ -108,6 +108,23 @@ export async function proxy(request: NextRequest) {
     );
   }
 
+  // the native app asked for a sign-in in this browser and it is signed in
+  // already: nothing to type, hand the session straight back to the app
+  if (
+    nextUrl.pathname === '/auth' &&
+    authCookie &&
+    nextUrl.searchParams.get('mobile') === 'login'
+  ) {
+    const back = NextResponse.redirect(new URL('/mobile/return', nextUrl.href));
+    back.cookies.set('vgh_mobile', 'login', {
+      path: '/',
+      maxAge: 1800,
+      sameSite: 'lax',
+      ...(!process.env.NOT_SECURED ? { secure: true } : {}),
+    });
+    return back;
+  }
+
   // If the url is /auth and the cookie exists, redirect to /
   // the "this wasn't me" page of the new-device email works signed in too
   if (

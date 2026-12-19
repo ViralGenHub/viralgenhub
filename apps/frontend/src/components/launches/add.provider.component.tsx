@@ -1,5 +1,6 @@
 'use client';
 
+import { connectInApp } from '@gitroom/frontend/components/mobile/connect.in.app';
 import { PlatformIcon } from '@gitroom/frontend/components/launches/platform.icon';
 import { stashExtensionCode } from '@gitroom/frontend/components/launches/extension.code.stash';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
@@ -660,6 +661,15 @@ export const AddProviderComponent: FC<{
           ]
             .filter(Boolean)
             .join('&');
+          // native app: the provider's sign-in opens in the phone's browser
+          if (
+            !invite &&
+            connectInApp(
+              `/integrations/social/${identifier}${params ? `?${params}` : ''}`
+            )
+          ) {
+            return;
+          }
           const response = await fetch(
             `/integrations/social/${identifier}${params ? `?${params}` : ''}`
           );

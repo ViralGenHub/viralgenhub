@@ -1,10 +1,15 @@
 import { useCallback } from 'react';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
+import { postToApp } from '@gitroom/frontend/components/mobile/native.app';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 export const GithubProvider = () => {
   const fetch = useFetch();
   const t = useT();
   const gotoLogin = useCallback(async () => {
+    // inside the native app the sign-in runs in the phone's own browser
+    if (postToApp({ type: 'oauth-login', provider: 'GITHUB' })) {
+      return;
+    }
     const link = await (await fetch('/auth/oauth/GITHUB')).text();
     window.location.href = link;
   }, []);
