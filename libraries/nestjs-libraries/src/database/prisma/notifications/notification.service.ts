@@ -50,10 +50,14 @@ export class NotificationService {
     push?: { kind: PushKind; url?: string }
   ) {
     await this._notificationRepository.createNotification(orgId, message);
-    // native app push (no-op unless MOBILE_PUSH_ENABLED=true; never throws)
+    // native app push (no-op unless MOBILE_PUSH_ENABLED=true). Fire and forget:
+    // a slow or hung push server must never delay the in-app notification, the
+    // email or the publishing activity that called this.
     const kind = push?.kind ?? classifyNotification(subject, message);
     if (kind) {
-      await this._mobilePush.notifyOrganization(orgId, kind, push?.url);
+      void this._mobilePush
+        .notifyOrganization(orgId, kind, push?.url)
+        .catch(() => {});
     }
     if (!sendEmail) {
       return;

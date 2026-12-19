@@ -3,6 +3,7 @@ import { MobileRepository } from '@gitroom/nestjs-libraries/database/prisma/mobi
 
 export const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 export const EXPO_BATCH_SIZE = 100;
+export const EXPO_TIMEOUT_MS = 5000;
 
 export type PushKind = 'published' | 'failed' | 'reconnect';
 
@@ -34,6 +35,7 @@ const defaultSender: PushSender = async (messages) => {
         : {}),
     },
     body: JSON.stringify(messages),
+    signal: AbortSignal.timeout(EXPO_TIMEOUT_MS),
   });
   if (!res.ok) {
     throw new Error(`Expo push responded ${res.status}`);
