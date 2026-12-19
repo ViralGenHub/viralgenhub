@@ -53,7 +53,7 @@ export const LogoutComponent: FC<{ isIcon?: boolean }> = ({ isIcon }) => {
             />
           </svg>
         ) : (
-          <span className="text-red-400">
+          <span className="text-red-600 dark:text-red-400">
             {t('logout_from', 'Logout from')}
             {' ViralGenHub'}
           </span>

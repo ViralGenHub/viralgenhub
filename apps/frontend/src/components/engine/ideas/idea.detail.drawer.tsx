@@ -3,6 +3,7 @@
 import React, { FC, useCallback, useState } from 'react';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
+  DROP_REASONS,
   FACTOR_LABELS,
   balanceText,
   IdeaItem,
@@ -14,14 +15,7 @@ import {
 } from '@gitroom/frontend/components/engine/ideas/idea.view';
 import { IdeaOdds } from '@gitroom/frontend/components/engine/ideas/idea.card';
 
-const DROP_REASONS = [
-  ['off_niche', 'ideas_drop_reason_off_niche', 'Off niche'],
-  ['covered', 'ideas_drop_reason_covered', 'Already covered'],
-  ['slow', 'ideas_drop_reason_slow', 'Too slow to make'],
-  ['other', 'ideas_drop_reason_other', 'Other'],
-] as const;
-
-// Nothing from the platform loads until the user clicks: a poster stands in
+export // Nothing from the platform loads until the user clicks: a poster stands in
 // for the official player.
 const OriginalPlayer: FC<{ idea: IdeaItem }> = ({ idea }) => {
   const t = useT();
@@ -175,15 +169,19 @@ const SoundPanel: FC<{ idea: IdeaItem }> = ({ idea }) => {
 };
 
 // Factors, odds, source and actions for one idea. Shown inside the shared
-// modal, so it is a full-width sheet on a phone.
+// modal (a full-width sheet on a phone) and as the right-hand pane of the
+// Triage view.
 export const IdeaDetail: FC<{
   idea: IdeaItem;
   onApprove?: (idea: IdeaItem) => void;
   onDrop?: (idea: IdeaItem, reason: string) => void;
-}> = ({ idea, onApprove, onDrop }) => {
+  // the Triage pane draws its own action bar (with key hints)
+  hideActions?: boolean;
+}> = ({ idea, onApprove, onDrop, hideActions }) => {
   const t = useT();
   const factors = Object.entries(idea.factors || {});
-  const canAct = idea.status === 'NEW' || idea.status === 'APPROVED';
+  const canAct =
+    !hideActions && (idea.status === 'NEW' || idea.status === 'APPROVED');
   const sourceName = idea.sourceChannel || platformName(idea.sourcePlatform);
   return (
     <div className="flex flex-col gap-[16px] text-[14px]">

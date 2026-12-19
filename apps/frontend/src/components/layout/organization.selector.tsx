@@ -252,7 +252,7 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
                   role="menuitem"
                   aria-current={isCurrent ? 'true' : undefined}
                   onClick={isCurrent ? () => setOpen(false) : changeOrg(org)}
-                  className="flex items-center gap-[8px] px-[12px] py-[8px] text-start cursor-pointer hover:text-newTextColor hover:bg-boxHover focus-visible:bg-boxHover outline-none"
+                  className="flex items-center gap-[8px] px-[12px] py-[8px] text-start text-newTextColor cursor-pointer hover:bg-boxHover focus-visible:bg-boxHover outline-none"
                 >
                   <span className="w-[14px] shrink-0 flex items-center justify-center">
                     {isCurrent && (

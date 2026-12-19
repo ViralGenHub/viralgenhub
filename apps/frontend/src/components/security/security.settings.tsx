@@ -230,7 +230,7 @@ const Totp: FC<{ status: any; reload: () => void }> = ({ status, reload }) => {
                 label={t('sec_code_label', 'Code')}
                 autoComplete="one-time-code"
               />
-              {!!error && <div role="alert" className="text-red-400 text-[14px]">{error}</div>}
+              {!!error && <div role="alert" className="text-red-600 dark:text-red-400 text-[14px]">{error}</div>}
               <div className="flex gap-[8px]">
                 <Button loading={loading} onClick={disable} className="rounded-[8px]">
                   {t('sec_turn_off', 'Turn off')}
@@ -247,7 +247,7 @@ const Totp: FC<{ status: any; reload: () => void }> = ({ status, reload }) => {
           <Button loading={loading} onClick={begin} className="rounded-[8px]">
             {t('sec_set_up_totp', 'Set up authenticator app')}
           </Button>
-          {!!error && <div role="alert" className="text-red-400 text-[14px] mt-[8px]">{error}</div>}
+          {!!error && <div role="alert" className="text-red-600 dark:text-red-400 text-[14px] mt-[8px]">{error}</div>}
         </div>
       ) : (
         <div className="flex flex-col gap-[12px] max-w-[420px]">
@@ -274,7 +274,7 @@ const Totp: FC<{ status: any; reload: () => void }> = ({ status, reload }) => {
             placeholder={t('sec_code_placeholder', '123456')}
             label={t('sec_code_label', 'Code')}
           />
-          {!!error && <div role="alert" className="text-red-400 text-[14px]">{error}</div>}
+          {!!error && <div role="alert" className="text-red-600 dark:text-red-400 text-[14px]">{error}</div>}
           <div className="flex gap-[8px]">
             <Button loading={loading} onClick={confirm} className="rounded-[8px]">
               {t('sec_confirm_turn_on', 'Confirm and turn on')}
@@ -375,7 +375,7 @@ const Passkeys: FC<{ status: any; reload: () => void }> = ({ status, reload }) =
             placeholder={t('sec_passkey_name', 'Name, e.g. MacBook or YubiKey')}
             label={t('sec_passkey_name_label', 'Passkey name')}
           />
-          {!!error && <div role="alert" className="text-red-400 text-[14px]">{error}</div>}
+          {!!error && <div role="alert" className="text-red-600 dark:text-red-400 text-[14px]">{error}</div>}
           <div>
             <Button loading={loading} onClick={add} className="rounded-[8px]">
               {t('sec_add_passkey', 'Add a passkey')}
@@ -427,7 +427,7 @@ const Sessions: FC = () => {
               <div className="font-[600]">
                 {s.device}
                 {s.current && (
-                  <span className="ms-[8px] text-[12px] text-green-400">
+                  <span className="ms-[8px] text-[12px] text-green-700 dark:text-green-400">
                     {t('sec_this_device', 'This device')}
                   </span>
                 )}
@@ -527,7 +527,7 @@ export const SecuritySettings: FC = () => {
           )}
         >
           {policy.reason === 'staff'
-            ? t('sec_must_staff', 'Two-step sign-in is required for your account. Set it up below to keep using the admin area.')
+            ? t('sec_must_staff_admin', 'Staff accounts need two-step sign-in to use the admin area. The rest of the app works without it.')
             : policy.blocked
             ? t('sec_must_blocked', 'Your workspace requires two-step sign-in. Set it up below to continue using the app.')
             : t('sec_must_grace', 'Your workspace requires two-step sign-in. You have {{n}} day(s) left to set it up.', {

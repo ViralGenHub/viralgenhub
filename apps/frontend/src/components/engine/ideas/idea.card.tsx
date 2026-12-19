@@ -4,6 +4,7 @@ import React, { FC, useCallback, useState } from 'react';
 import clsx from 'clsx';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
+  DROP_REASONS,
   expiryView,
   IdeaItem,
   oddsQualified,
@@ -16,13 +17,6 @@ import {
   soundSummary,
   whyLines,
 } from '@gitroom/frontend/components/engine/ideas/idea.view';
-
-const DROP_REASONS = [
-  ['off_niche', 'ideas_drop_reason_off_niche', 'Off niche'],
-  ['covered', 'ideas_drop_reason_covered', 'Already covered'],
-  ['slow', 'ideas_drop_reason_slow', 'Too slow to make'],
-  ['other', 'ideas_drop_reason_other', 'Other'],
-] as const;
 
 export const IdeaOdds: FC<{ idea: IdeaItem }> = ({ idea }) => {
   const t = useT();
@@ -76,7 +70,7 @@ export const IdeaCard: FC<{
     <div
       className={clsx(
         'flex flex-col gap-[8px] p-[12px] rounded-[12px] border border-newTableBorder bg-newBgColor text-[13px]',
-        expired && idea.status === 'NEW' && 'opacity-60'
+        expired && idea.status === 'NEW' && 'opacity-75'
       )}
       data-testid="idea-card"
     >
@@ -258,7 +252,7 @@ export const IdeaCard: FC<{
                   <button
                     key={value}
                     type="button"
-                    className="text-start px-[8px] py-[6px] rounded-[6px] hover:bg-boxFocused"
+                    className="text-start px-[8px] py-[6px] rounded-[6px] hover:bg-boxHover"
                     onClick={() => {
                       setDropOpen(false);
                       onDrop(idea, value);

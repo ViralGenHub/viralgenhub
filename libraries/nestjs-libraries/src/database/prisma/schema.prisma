@@ -53,6 +53,7 @@ model Organization {
   submittedPost       Post[]               @relation("submittedForOrg")
   sets                Sets[]
   ideas               Idea[]
+  hooks               Hook[]
   signatures          Signatures[]
   subscription        Subscription?
   tags                Tags[]
@@ -2147,4 +2148,28 @@ model Idea {
   @@index([organizationId, expiresAt])
   @@index([lastSyncedAt])
   @@index([deletedAt])
+}
+
+model Hook {
+  id                  String       @id @default(uuid())
+  organizationId      String
+  externalId          String
+  formula             String
+  category            String
+  whyItWorks          String?
+  platform            String
+  exampleUrl          String?
+  exampleThumbnailUrl String?
+  exampleChannel      String?
+  bestOutlier         Float?
+  timesSeen           Int          @default(1)
+  saved               Boolean      @default(false)
+  lastSeenAt          DateTime?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+  deletedAt           DateTime?
+  organization        Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, externalId])
+  @@index([organizationId, category])
 }

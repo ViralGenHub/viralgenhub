@@ -1,11 +1,10 @@
 'use client';
 
-import React, { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { FC, useCallback, useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useToaster } from '@gitroom/react/toaster/toaster';
-import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
@@ -16,13 +15,20 @@ import {
   useIdeaCustomers,
   useIdeas,
 } from '@gitroom/frontend/components/engine/ideas/use.ideas';
-import { useOpenDraft } from '@gitroom/frontend/components/engine/ideas/use.open.draft';
+import { useIdeaActions } from '@gitroom/frontend/components/engine/ideas/use.idea.actions';
+import { IdeasTriage } from '@gitroom/frontend/components/engine/ideas/ideas.triage';
+import { HooksLibrary } from '@gitroom/frontend/components/engine/hooks/hooks.library';
 import {
   groupByStatus,
   IDEA_COLUMNS,
   IdeaItem,
+  IdeasView,
+  IDEAS_VIEW_KEY,
+  IDEAS_VIEWS,
   IdeaStatus,
+  parseIdeasView,
   platformName,
+  triageList,
 } from '@gitroom/frontend/components/engine/ideas/idea.view';
 
 const PLATFORMS = ['youtube', 'tiktok', 'instagram', 'facebook', 'threads', 'x', 'bluesky'];
@@ -38,22 +44,6 @@ const COLUMN_LABEL: Record<IdeaStatus, [string, string]> = {
 const selectClass =
   'h-[36px] px-[8px] rounded-[8px] border border-newTableBorder bg-newBgColor text-[13px]';
 
-const errorReason = (body: any, t: ReturnType<typeof useT>) => {
-  switch (body?.code) {
-    case 'no_matching_channels':
-      return t(
-        'ideas_approve_no_channels',
-        "No connected channel matches this idea's target platforms. Connect one or choose channels."
-      );
-    case 'invalid_channel':
-      return t('ideas_invalid_channel', 'A chosen channel is not available');
-    case 'invalid_status':
-      return t('ideas_invalid_status', 'This idea can no longer be approved');
-    default:
-      return body?.code || body?.message || t('ideas_unknown', 'Unknown error');
-  }
-};
-
 export const IdeasBoard: FC = () => {
   const t = useT();
   const fetch = useFetch();
@@ -66,9 +56,14 @@ export const IdeasBoard: FC = () => {
   const [sort, setSort] = useState<'score' | 'expiry'>('score');
   const [hideExpired, setHideExpired] = useState(false);
   const [tab, setTab] = useState<IdeaStatus>('NEW');
-  const [busy, setBusy] = useState<string | null>(null);
-  const [undo, setUndo] = useState<{ id: string } | null>(null);
-  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [view, setViewState] = useState<IdeasView>('board');
+  useEffect(() => {
+    setViewState(parseIdeasView(window.localStorage.getItem(IDEAS_VIEW_KEY)));
+  }, []);
+  const setView = useCallback((v: IdeasView) => {
+    setViewState(v);
+    window.localStorage.setItem(IDEAS_VIEW_KEY, v);
+  }, []);
 
   const { data, error, isLoading, mutate } = useIdeas({
     customer: customer || undefined,
@@ -79,139 +74,17 @@ export const IdeasBoard: FC = () => {
   const reload = useCallback(() => {
     mutate();
   }, [mutate]);
-  const openDraft = useOpenDraft(reload);
-
-  useEffect(() => {
-    return () => {
-      if (undoTimer.current) clearTimeout(undoTimer.current);
-    };
-  }, []);
+  const { busy, undo, onApprove, onMore, onDrop, onUndo, onMarkMade, onOpenDraft } =
+    useIdeaActions(reload);
 
   const grouped = useMemo(
     () => groupByStatus(data?.ideas || [], hideExpired),
     [data, hideExpired]
   );
   const newCount = grouped.NEW.length;
-
-  const patch = useCallback(
-    async (idea: IdeaItem, body: Record<string, string>) => {
-      setBusy(idea.id);
-      try {
-        const res = await fetch(`/ideas/${idea.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify(body),
-        });
-        if (!res.ok) {
-          toaster.show(t('ideas_load_error', 'Could not load ideas. Try again.'), 'warning');
-        }
-        return res.ok;
-      } finally {
-        setBusy(null);
-        reload();
-      }
-    },
-    [fetch, reload, toaster, t]
-  );
-
-  const onApprove = useCallback(
-    async (idea: IdeaItem, force = false) => {
-      setBusy(idea.id);
-      try {
-        const res = await fetch(`/ideas/${idea.id}/approve`, {
-          method: 'POST',
-          body: JSON.stringify(force ? { force: true } : {}),
-        });
-        const body = await res.json().catch(() => ({}));
-        if (res.ok) {
-          toaster.show(
-            t(
-              'ideas_approve_done',
-              'Draft created. Nothing is published until you schedule it.'
-            ),
-            'success'
-          );
-          reload();
-          if (body.group) {
-            await openDraft(body.group);
-          }
-          return;
-        }
-        if (body?.code === 'idea_expired') {
-          const date = idea.expiresAt
-            ? new Date(idea.expiresAt).toLocaleDateString(undefined, {
-                day: 'numeric',
-                month: 'short',
-              })
-            : '';
-          setBusy(null);
-          if (
-            await deleteDialog(
-              t('ideas_approve_expired', 'This idea expired on {{date}}. Approve anyway?', { date }),
-              t('ideas_approve', 'Approve and make draft')
-            )
-          ) {
-            await onApprove(idea, true);
-          }
-          return;
-        }
-        toaster.show(
-          t('ideas_approve_error', 'Could not create the draft: {{reason}}', {
-            reason: errorReason(body, t),
-          }),
-          'warning'
-        );
-      } finally {
-        setBusy(null);
-      }
-    },
-    [fetch, reload, openDraft, toaster, t]
-  );
-
-  const onMore = useCallback(
-    async (idea: IdeaItem) => {
-      setBusy(idea.id);
-      try {
-        await fetch(`/ideas/${idea.id}/feedback`, {
-          method: 'POST',
-          body: JSON.stringify({ kind: 'more' }),
-        });
-      } finally {
-        setBusy(null);
-        reload();
-      }
-    },
-    [fetch, reload]
-  );
-
-  const onDrop = useCallback(
-    async (idea: IdeaItem, reason: string) => {
-      if (await patch(idea, { status: 'dropped', reason })) {
-        setUndo({ id: idea.id });
-        if (undoTimer.current) clearTimeout(undoTimer.current);
-        undoTimer.current = setTimeout(() => setUndo(null), 10000);
-      }
-    },
-    [patch]
-  );
-
-  const onUndo = useCallback(async () => {
-    if (!undo) return;
-    await patch({ id: undo.id } as IdeaItem, { status: 'new' });
-    setUndo(null);
-  }, [undo, patch]);
-
-  const onMarkMade = useCallback(
-    (idea: IdeaItem) => {
-      patch(idea, { status: 'made' });
-    },
-    [patch]
-  );
-
-  const onOpenDraft = useCallback(
-    (idea: IdeaItem) => {
-      if (idea.draftGroup) openDraft(idea.draftGroup);
-    },
-    [openDraft]
+  const triageIdeas = useMemo(
+    () => triageList(data?.ideas || [], hideExpired),
+    [data, hideExpired]
   );
 
   const onOpen = useCallback(
@@ -336,7 +209,31 @@ export const IdeasBoard: FC = () => {
   };
 
   return (
-    <div className="flex flex-col gap-[16px] flex-1">
+    <div className="flex flex-col gap-[16px] flex-1 min-h-0">
+      <div
+        role="tablist"
+        aria-label={t('ideas_view_switch', 'Ideas view')}
+        className="flex gap-[6px]"
+      >
+        {IDEAS_VIEWS.map(([value, key, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={view === value}
+            onClick={() => setView(value)}
+            className={clsx(
+              'h-[34px] px-[14px] rounded-[8px] text-[13px] border border-newTableBorder focus-visible:ring-2 focus-visible:ring-btnPrimary',
+              view === value && 'bg-btnPrimary text-white'
+            )}
+          >
+            {t(key, label)}
+          </button>
+        ))}
+      </div>
+      {view === 'hooks' && <HooksLibrary />}
+
+      {view !== 'hooks' && (
       <div className="flex flex-wrap items-center gap-[12px] text-[13px]">
         {(customers?.length || 0) > 1 && (
           <label className="flex items-center gap-[6px]">
@@ -370,6 +267,7 @@ export const IdeasBoard: FC = () => {
             ))}
           </select>
         </label>
+        {view === 'board' && (
         <label className="flex items-center gap-[6px]">
           <select
             className={selectClass}
@@ -380,6 +278,7 @@ export const IdeasBoard: FC = () => {
             <option value="expiry">{t('ideas_sort_expiry', 'Expires soon')}</option>
           </select>
         </label>
+        )}
         <label className="flex items-center gap-[6px]">
           <input
             type="checkbox"
@@ -388,20 +287,38 @@ export const IdeasBoard: FC = () => {
           />
           {t('ideas_hide_expired', 'Hide expired')}
         </label>
-        <div className="ms-auto text-textItemBlur">
-          {t('ideas_count_new', '{{count}} new', { count: newCount })}
-        </div>
+        {view === 'board' && (
+          <div className="ms-auto text-textItemBlur">
+            {t('ideas_count_new', '{{count}} new', { count: newCount })}
+          </div>
+        )}
       </div>
+      )}
 
-      {undo && (
+      {view !== 'hooks' && undo && (
         <div className="flex items-center gap-[12px] p-[8px] rounded-[8px] border border-newTableBorder text-[13px]">
           <span>{t('ideas_dropped_note', 'Idea dropped.')}</span>
-          <button type="button" className="underline" onClick={onUndo}>
+          <button type="button" className="underline" onClick={() => onUndo()}>
             {t('ideas_undo', 'Undo')}
           </button>
         </div>
       )}
 
+      {view === 'triage' && (
+        <IdeasTriage
+          ideas={triageIdeas}
+          busy={busy}
+          canUndo={!!undo}
+          onApprove={onApprove}
+          onDrop={onDrop}
+          onUndo={onUndo}
+          onOpenSheet={onOpen}
+          onBoard={() => setView('board')}
+        />
+      )}
+
+      {view === 'board' && (
+        <>
       {/* desktop: five columns */}
       <div className="grid grid-cols-5 gap-[12px] mobile:hidden">
         {IDEA_COLUMNS.map(column)}
@@ -429,6 +346,8 @@ export const IdeasBoard: FC = () => {
         </div>
         {column(tab)}
       </div>
+        </>
+      )}
     </div>
   );
 };

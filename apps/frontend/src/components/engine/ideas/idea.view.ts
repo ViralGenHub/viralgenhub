@@ -251,3 +251,97 @@ export const groupByStatus = (
   }
   return out;
 };
+
+// ---------------------------------------------------------------------------
+// Views of the Ideas page. One entry per view: adding another (for example
+// 'hooks') is one line here plus its component in ideas.board.tsx.
+// ---------------------------------------------------------------------------
+export const IDEAS_VIEW_KEY = 'vgh_ideas_view';
+
+export const IDEAS_VIEWS = [
+  ['board', 'ideas_view_board', 'Board'],
+  ['triage', 'ideas_view_triage', 'Triage'],
+  ['hooks', 'ideas_view_hooks', 'Hooks'],
+] as const;
+
+export type IdeasView = (typeof IDEAS_VIEWS)[number][0];
+
+export const parseIdeasView = (raw: string | null | undefined): IdeasView =>
+  IDEAS_VIEWS.find(([v]) => v === raw)?.[0] ?? 'board';
+
+// ---------------------------------------------------------------------------
+// Triage: only New ideas, best score first (no score last, then stable order).
+// ---------------------------------------------------------------------------
+export const triageList = (
+  items: IdeaItem[],
+  hideExpired: boolean,
+  now = new Date()
+): IdeaItem[] =>
+  items
+    .map((idea, index) => ({ idea, index }))
+    .filter(
+      ({ idea }) =>
+        idea.status === 'NEW' && !(hideExpired && isExpired(idea, now))
+    )
+    .sort((a, b) => {
+      const sa = a.idea.score ?? -Infinity;
+      const sb = b.idea.score ?? -Infinity;
+      return sa === sb ? a.index - b.index : sb - sa;
+    })
+    .map(({ idea }) => idea);
+
+// When the selected idea leaves the list (approved, dropped) the selection
+// moves to whatever now sits at its old position, or the last row.
+export const nextSelectedId = (
+  ids: string[],
+  selectedId: string | null,
+  lastIndex: number
+): string | null => {
+  if (!ids.length) {
+    return null;
+  }
+  if (selectedId && ids.includes(selectedId)) {
+    return selectedId;
+  }
+  return ids[Math.min(Math.max(lastIndex, 0), ids.length - 1)];
+};
+
+// "3 h", "2 d": how long ago the engine produced the idea. Null when unknown.
+export const ageText = (
+  generatedAt: string | null | undefined,
+  now = new Date()
+): string | null => {
+  if (!generatedAt) {
+    return null;
+  }
+  const ms = now.getTime() - new Date(generatedAt).getTime();
+  if (!isFinite(ms)) {
+    return null;
+  }
+  const hours = Math.max(0, Math.floor(ms / 3600000));
+  return hours < 24 ? `${Math.max(1, hours)} h` : `${Math.floor(hours / 24)} d`;
+};
+
+// Keys the triage view must leave alone: typing in a field, an open dialog,
+// or a modifier held (browser and OS shortcuts).
+export const triageKeyIgnored = (e: {
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  targetTag?: string | null;
+  targetEditable?: boolean;
+  dialogOpen: boolean;
+}) =>
+  e.ctrlKey ||
+  e.metaKey ||
+  e.altKey ||
+  e.dialogOpen ||
+  !!e.targetEditable ||
+  ['INPUT', 'TEXTAREA', 'SELECT'].includes((e.targetTag || '').toUpperCase());
+
+export const DROP_REASONS = [
+  ['off_niche', 'ideas_drop_reason_off_niche', 'Off niche'],
+  ['covered', 'ideas_drop_reason_covered', 'Already covered'],
+  ['slow', 'ideas_drop_reason_slow', 'Too slow to make'],
+  ['other', 'ideas_drop_reason_other', 'Other'],
+] as const;
