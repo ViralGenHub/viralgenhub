@@ -2,6 +2,7 @@ import * as Device from 'expo-device';
 import * as Application from 'expo-application';
 import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
+import * as ScreenCapture from 'expo-screen-capture';
 import * as WebBrowser from 'expo-web-browser';
 import { useShareIntentContext } from 'expo-share-intent';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -13,16 +14,25 @@ import { SettingsPanel } from '../src/components/SettingsPanel';
 import { ShareBanner, type ShareStatus } from '../src/components/ShareBanner';
 import { TabBar, type NativeTab } from '../src/components/TabBar';
 import type { BridgeMessage } from '../src/lib/bridge';
+import { createActionQueue, createDedupe } from '../src/lib/actionQueue';
 import { API_URL, APP_REDIRECT, BASE_URL, PATHS, SESSION_LOCK_MS } from '../src/lib/config';
 import { notificationTargetPath, parseDeepLink } from '../src/lib/deeplink';
-import { buildConnectUrl, buildLoginUrl, buildRedeemUrl, extractHandoffCode } from '../src/lib/handoff';
+import {
+  buildConnectUrl, buildLoginUrl, buildRedeemUrl, CONNECT_HANDOFF_BODY, extractHandoffCode,
+} from '../src/lib/handoff';
 import { shouldLock } from '../src/lib/lock';
-import { buildComposePath, buildSharePayload, type SharePayload } from '../src/lib/share';
+import { createLoginTracker } from '../src/lib/loginSession';
+import { createPkcePair } from '../src/lib/pkce';
+import { pushStatusHint, type PushStatus } from '../src/lib/pushStatus';
+import {
+  buildComposePath, buildSharePayload, isShareExpired, SHARE_HOLD_MS, type SharePayload,
+} from '../src/lib/share';
 import { isAuthPath, isMobileReturnPath, isSafeRelativePath, tabForPath, TAB_PATHS } from '../src/lib/urls';
 import { canUseBiometrics, unlockWithBiometrics } from '../src/native/biometrics';
 import {
   configureNotifications, getPermissionState, getPushToken, openSystemSettings, requestPermission,
 } from '../src/native/push';
+import { pkceDeps } from '../src/native/crypto';
 import { storage } from '../src/native/storage';
 import { UploadError, uploadSharedFile } from '../src/native/upload';
 import { usePalette } from '../src/theme';
@@ -37,10 +47,12 @@ export default function Main() {
   const [currentPath, setCurrentPath] = useState<string | null>(null);
   const [webReady, setWebReady] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [notificationsOn, setNotificationsOn] = useState(false);
+  const [pushStatus, setPushStatus] = useState<PushStatus>('off');
+  const notificationsOn = pushStatus === 'on';
   const [lockOn, setLockOn] = useState(false);
   const [locked, setLocked] = useState(false);
   const [lockLoaded, setLockLoaded] = useState(false);
+  const [covered, setCovered] = useState(false);
   const [shareStatus, setShareStatus] = useState<ShareStatus>({ kind: 'idle' });
 
   const signedIn =
@@ -48,6 +60,20 @@ export default function Main() {
     currentPath !== '/' &&
     !isAuthPath(currentPath) &&
     !isMobileReturnPath(currentPath);
+
+  // ---- actions that must wait while the app is locked ----
+  // Until the lock setting is read the app counts as locked, so nothing can run behind the cover.
+  const blocked = !lockLoaded || locked;
+  const blockedRef = useRef(blocked);
+  blockedRef.current = blocked;
+  const lockQueue = useRef(createActionQueue()).current;
+  const whenUnlocked = useCallback(
+    (action: () => void) => lockQueue.dispatch(action, blockedRef.current),
+    [lockQueue]
+  );
+  useEffect(() => {
+    if (!blocked) lockQueue.drain();
+  }, [blocked, lockQueue]);
 
   // ---- opening paths, with a queue until the page is ready and the user is signed in ----
   const pendingPath = useRef<string | null>(null);
@@ -72,76 +98,88 @@ export default function Main() {
     }
   }, [webReady, signedIn]);
 
-  // ---- deep links ----
-  const lastCode = useRef<string | null>(null);
-  const handleDeepLink = useCallback(
+  const openPathRef = useRef(openPath);
+  openPathRef.current = openPath;
+
+  // ---- links from outside: only viralgenhub://return is handled; sign-in codes never arrive this way ----
+  const firstReturn = useRef(createDedupe(5000)).current;
+  const handleReturn = useCallback(
     (url: string) => {
-      const link = parseDeepLink(url, BASE_URL);
-      if (!link) return;
-      if (link.kind === 'auth') {
-        if (lastCode.current === link.code) return; // a code is single use
-        lastCode.current = link.code;
-        webApi.current?.navigate(buildRedeemUrl(API_URL, link.code, '/launches'));
-      } else if (link.kind === 'return') {
+      const link = parseDeepLink(url);
+      if (!link || !firstReturn(url, Date.now())) return; // the same return can arrive twice
+      whenUnlocked(() => {
         setSettingsOpen(false);
         webApi.current?.navigate(link.path);
-      } else {
-        openPath(link.path);
-      }
+      });
     },
-    [openPath]
+    [firstReturn, whenUnlocked]
   );
-  const deepLinkRef = useRef(handleDeepLink);
-  deepLinkRef.current = handleDeepLink;
+  const handleReturnRef = useRef(handleReturn);
+  handleReturnRef.current = handleReturn;
   useEffect(() => {
     void Linking.getInitialURL().then((url) => {
-      if (url) deepLinkRef.current(url);
+      if (url) handleReturnRef.current(url);
     });
-    const sub = Linking.addEventListener('url', ({ url }) => deepLinkRef.current(url));
+    const sub = Linking.addEventListener('url', ({ url }) => handleReturnRef.current(url));
     return () => sub.remove();
   }, []);
 
   // ---- bridge messages from the web app ----
-  const busy = useRef(false);
+  const loginTracker = useRef(createLoginTracker()).current;
+  const connecting = useRef(false);
   const onBridgeMessage = useCallback(
     async (message: BridgeMessage) => {
-      if (busy.current) return;
       if (message.type === 'oauth-login') {
-        busy.current = true;
+        // One pending login at a time: a new one replaces the old verifier.
+        let session: number | null = null;
         try {
-          const result = await WebBrowser.openAuthSessionAsync(buildLoginUrl(BASE_URL), APP_REDIRECT);
-          if (result.type === 'success') handleDeepLink(result.url);
+          const { verifier, challenge } = await createPkcePair(pkceDeps);
+          session = loginTracker.begin(verifier);
+          const result = await WebBrowser.openAuthSessionAsync(
+            buildLoginUrl(BASE_URL, challenge, message.provider),
+            APP_REDIRECT
+          );
+          if (result.type !== 'success') {
+            loginTracker.cancel(session);
+            return;
+          }
+          const done = loginTracker.complete(session, result.url);
+          if (!done) return; // replaced by a newer login, or no valid code
+          whenUnlocked(() => {
+            webApi.current?.navigate(buildRedeemUrl(API_URL, done.code, done.verifier, '/launches'));
+          });
         } catch {
+          if (session !== null) loginTracker.cancel(session);
           Alert.alert('Could not open sign in', 'Check your connection and try again.');
-        } finally {
-          busy.current = false;
         }
       } else if (message.type === 'connect-channel') {
-        busy.current = true;
+        if (connecting.current) return;
+        connecting.current = true;
         try {
-          const handoff = await webApi.current?.fetchJson(`${API_URL}/user/mobile/handoff`, 'POST');
+          const handoff = await webApi.current?.fetchJson(`${API_URL}/user/mobile/handoff`, 'POST', CONNECT_HANDOFF_BODY);
           const code = handoff?.ok ? extractHandoffCode(handoff.body) : null;
-          const url = code ? buildConnectUrl(API_URL, code, message.path) : null;
+          const url = code ? buildConnectUrl(BASE_URL, code, message.path) : null;
           if (!url) {
             Alert.alert('Could not connect the channel', 'Please try again in a moment.');
             return;
           }
           const result = await WebBrowser.openAuthSessionAsync(url, APP_REDIRECT);
-          if (result.type === 'success') handleDeepLink(result.url);
+          if (result.type === 'success') handleReturn(result.url);
         } catch {
           Alert.alert('Could not connect the channel', 'Check your connection and try again.');
         } finally {
-          busy.current = false;
+          connecting.current = false;
         }
       }
     },
-    [handleDeepLink]
+    [handleReturn, loginTracker, whenUnlocked]
   );
 
   // ---- push notifications ----
-  const registerDevice = useCallback(async (): Promise<boolean> => {
-    const token = await getPushToken();
-    if (!token) return false;
+  const registerDevice = useCallback(async (): Promise<PushStatus> => {
+    const result = await getPushToken();
+    if (!result.ok) return result.reason === 'error' ? 'error' : 'unavailable';
+    const { token } = result;
     const response = await webApi.current?.fetchJson(`${API_URL}/user/devices`, 'POST', {
       token,
       platform: Platform.OS === 'ios' ? 'ios' : 'android',
@@ -150,9 +188,9 @@ export default function Main() {
     });
     if (response?.ok) {
       await storage.setPushToken(token);
-      return true;
+      return 'on';
     }
-    return false;
+    return 'error';
   }, []);
 
   const unregisterDevice = useCallback(async () => {
@@ -175,8 +213,12 @@ export default function Main() {
         granted = await requestPermission();
       }
       if (cancelled) return;
-      setNotificationsOn(granted);
-      if (granted) await registerDevice();
+      if (!granted) {
+        setPushStatus(state === 'denied' ? 'denied' : 'off');
+        return;
+      }
+      const status = await registerDevice();
+      if (!cancelled) setPushStatus(status);
     })();
     return () => {
       cancelled = true;
@@ -192,27 +234,30 @@ export default function Main() {
     lastResponseId.current = id;
     if (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
     const path = notificationTargetPath(response.notification.request.content.data);
-    if (path) openPath(path);
-  }, [response, openPath]);
+    if (path) whenUnlocked(() => openPathRef.current(path));
+  }, [response, whenUnlocked]);
 
   const toggleNotifications = useCallback(
     async (next: boolean) => {
       if (!next) {
         await storage.setPushDisabled(true);
-        setNotificationsOn(false);
+        setPushStatus('off');
         await unregisterDevice();
         return;
       }
       await storage.setPushDisabled(false);
       const state = await getPermissionState();
       if (state === 'denied') {
+        setPushStatus('denied');
         openSystemSettings();
         return;
       }
       const granted = state === 'granted' ? true : await requestPermission();
-      setNotificationsOn(granted);
-      if (granted) await registerDevice();
-      else openSystemSettings();
+      if (granted) setPushStatus(await registerDevice());
+      else {
+        setPushStatus('denied');
+        openSystemSettings();
+      }
     },
     [registerDevice, unregisterDevice]
   );
@@ -220,6 +265,7 @@ export default function Main() {
   // ---- share into the app ----
   const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntentContext();
   const [heldShare, setHeldShare] = useState<SharePayload | null>(null);
+  const heldAt = useRef(0);
   const uploadedIds = useRef(new Map<string, string>());
   const sharing = useRef(false);
 
@@ -229,6 +275,7 @@ export default function Main() {
     resetShareIntent();
     if (payload) {
       uploadedIds.current.clear();
+      heldAt.current = Date.now();
       setHeldShare(payload);
     }
   }, [hasShareIntent, shareIntent, resetShareIntent]);
@@ -265,17 +312,41 @@ export default function Main() {
     []
   );
 
+  const dropExpiredShare = useCallback(() => {
+    setHeldShare(null);
+    uploadedIds.current.clear();
+    setShareStatus({
+      kind: 'notice',
+      message: 'Your shared content waited too long for sign in and was removed. Share it again.',
+    });
+  }, []);
+
+  // A share received while signed out is held and resumed after sign in, or dropped after 10 minutes.
+  const waitingForSignIn = heldShare !== null && !(signedIn && webReady);
+  useEffect(() => {
+    if (!waitingForSignIn) return;
+    const remaining = Math.max(0, SHARE_HOLD_MS - (Date.now() - heldAt.current));
+    const timer = setTimeout(dropExpiredShare, remaining);
+    return () => clearTimeout(timer);
+  }, [waitingForSignIn, heldShare, dropExpiredShare]);
+
   useEffect(() => {
     if (!heldShare) return;
     if (!signedIn || !webReady) {
       setShareStatus({ kind: 'held' });
       return;
     }
+    // timers can be suspended in the background, so check the age again here
+    if (isShareExpired(heldAt.current, Date.now()) && shareStatus.kind === 'held') {
+      dropExpiredShare();
+      return;
+    }
+    if (blocked) return; // no upload while the app is locked; this effect reruns after unlock
     if (shareStatus.kind === 'error') return; // wait for the person to retry or dismiss
     void runShare(heldShare);
     // shareStatus intentionally omitted: progress updates must not restart the upload
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [heldShare, signedIn, webReady, runShare]);
+  }, [heldShare, signedIn, webReady, blocked, runShare, dropExpiredShare]);
 
   // ---- app lock ----
   const backgroundedAt = useRef<number | null>(null);
@@ -299,6 +370,8 @@ export default function Main() {
   lockOnRef.current = lockOn;
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
+      // blank cover for the app switcher / recents snapshot while the lock is on
+      setCovered(lockOnRef.current && state !== 'active');
       if (state === 'background') {
         backgroundedAt.current = Date.now();
       } else if (state === 'active') {
@@ -318,6 +391,27 @@ export default function Main() {
     });
     return () => sub.remove();
   }, [unlock]);
+
+  // Keep the content out of recents and screenshots while the lock is on. Android: FLAG_SECURE, which
+  // also blanks the recents preview. iOS: expo-screen-capture's app switcher protection (the cover above
+  // is the fallback for the moment the app goes inactive).
+  useEffect(() => {
+    const key = 'vgh-app-lock';
+    void (async () => {
+      try {
+        if (Platform.OS === 'android') {
+          if (lockOn) await ScreenCapture.preventScreenCaptureAsync(key);
+          else await ScreenCapture.allowScreenCaptureAsync(key);
+        } else if (lockOn) {
+          await ScreenCapture.enableAppSwitcherProtectionAsync(1);
+        } else {
+          await ScreenCapture.disableAppSwitcherProtectionAsync();
+        }
+      } catch {
+        // the cover view still hides the content on iOS
+      }
+    })();
+  }, [lockOn]);
 
   const toggleLock = useCallback(async (next: boolean) => {
     if (next && !(await canUseBiometrics())) {
@@ -396,12 +490,13 @@ export default function Main() {
             initialPath={PATHS.calendar}
             onBridgeMessage={onBridgeMessage}
             onPathChange={setCurrentPath}
-            onDeepLink={handleDeepLink}
             onReady={() => setWebReady(true)}
           />
           {settingsOpen ? (
             <SettingsPanel
               notificationsOn={notificationsOn}
+              notificationsHint={pushStatusHint(pushStatus)}
+              notificationsDisabled={pushStatus === 'unavailable'}
               lockOn={lockOn}
               signedIn={signedIn}
               onToggleNotifications={toggleNotifications}
@@ -425,7 +520,7 @@ export default function Main() {
           setShareStatus({ kind: 'idle' });
         }}
       />
-      {!lockLoaded ? (
+      {!lockLoaded || covered ? (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: palette.background, zIndex: 100 }]} />
       ) : locked ? (
         <LockScreen onUnlock={() => void unlock()} />

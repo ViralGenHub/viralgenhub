@@ -7,7 +7,8 @@ export type ShareStatus =
   | { kind: 'idle' }
   | { kind: 'held' }
   | { kind: 'uploading'; done: number; total: number }
-  | { kind: 'error'; message: string };
+  | { kind: 'error'; message: string }
+  | { kind: 'notice'; message: string };
 
 type Props = { status: ShareStatus; onRetry: () => void; onDismiss: () => void };
 
@@ -19,7 +20,7 @@ export function ShareBanner({ status, onRetry, onDismiss }: Props) {
   let text = '';
   if (status.kind === 'held') text = 'Sign in to finish sharing. Your content is waiting.';
   if (status.kind === 'uploading') text = `Uploading ${Math.min(status.done + 1, status.total)} of ${status.total}`;
-  if (status.kind === 'error') text = status.message;
+  if (status.kind === 'error' || status.kind === 'notice') text = status.message;
 
   return (
     <View

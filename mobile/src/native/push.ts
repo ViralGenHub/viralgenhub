@@ -37,16 +37,28 @@ export async function requestPermission(): Promise<boolean> {
   return next.granted;
 }
 
-/** Expo push token, or null on simulators or before the EAS project id exists. */
-export async function getPushToken(): Promise<string | null> {
-  if (!Device.isDevice) return null;
+export type PushTokenResult =
+  | { ok: true; token: string }
+  | { ok: false; reason: 'simulator' | 'unavailable' | 'error' };
+
+/**
+ * Expo push token. On Android the token needs Firebase: app.config.ts sets `extra.androidPushConfigured`
+ * only when a google-services.json was present at build time.
+ */
+export async function getPushToken(): Promise<PushTokenResult> {
+  if (!Device.isDevice) return { ok: false, reason: 'simulator' };
+  const extra = Constants.expoConfig?.extra as
+    | { eas?: { projectId?: string }; androidPushConfigured?: boolean }
+    | undefined;
+  if (Platform.OS === 'android' && extra?.androidPushConfigured !== true) {
+    return { ok: false, reason: 'unavailable' };
+  }
   try {
-    const extra = Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined;
     const projectId = extra?.eas?.projectId ?? Constants.easConfig?.projectId;
     const result = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined);
-    return result.data;
+    return { ok: true, token: result.data };
   } catch {
-    return null;
+    return { ok: false, reason: 'error' };
   }
 }
 

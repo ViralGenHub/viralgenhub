@@ -1,4 +1,7 @@
-import { buildComposePath, buildSharePayload, buildShareText, extractMediaId, humanUploadError } from '../src/lib/share';
+import {
+  buildComposePath, buildSharePayload, buildShareText, extractMediaId, humanUploadError, isShareExpired,
+  normalizeSharedPath, SHARE_HOLD_MS,
+} from '../src/lib/share';
 import { shouldLock } from '../src/lib/lock';
 import { buildNativeFetchScript } from '../src/lib/injected';
 
@@ -62,5 +65,41 @@ describe('injected fetch script', () => {
     expect(script).toContain('"id":"abc-12345678"');
     expect(script).toContain("credentials:'include'");
     expect(() => new Function(script)).not.toThrow();
+  });
+});
+
+describe('normalizeSharedPath', () => {
+  it('keeps file:// and content:// URIs as they are', () => {
+    expect(normalizeSharedPath('file:///data/user/0/app/cache/a.jpg')).toBe('file:///data/user/0/app/cache/a.jpg');
+    expect(normalizeSharedPath('content://media/external/images/media/42')).toBe('content://media/external/images/media/42');
+  });
+  it('adds file:// to a bare absolute path and encodes it (iOS)', () => {
+    expect(normalizeSharedPath('/private/var/mobile/Containers/Shared/a b.jpg')).toBe('file:///private/var/mobile/Containers/Shared/a%20b.jpg');
+    expect(normalizeSharedPath('/var/mobile/Media/DCIM/IMG_1.MOV')).toBe('file:///var/mobile/Media/DCIM/IMG_1.MOV');
+  });
+  it('rejects anything that is not a file location', () => {
+    expect(normalizeSharedPath('')).toBeNull();
+    expect(normalizeSharedPath('relative/a.jpg')).toBeNull();
+    expect(normalizeSharedPath('//host/share/a.jpg')).toBeNull();
+    expect(normalizeSharedPath('https://evil.com/a.jpg')).toBeNull();
+    expect(normalizeSharedPath(null)).toBeNull();
+  });
+  it('is applied to shared files, dropping those without a usable path', () => {
+    const payload = buildSharePayload({
+      files: [
+        { path: '/var/mobile/Media/a.jpg', mimeType: 'image/jpeg', fileName: 'a.jpg' },
+        { path: 'file:///b.mp4', mimeType: 'video/mp4', fileName: 'b.mp4' },
+        { path: 'nonsense', mimeType: 'image/png', fileName: 'c.png' },
+      ],
+    });
+    expect(payload?.files.map((f) => f.path)).toEqual(['file:///var/mobile/Media/a.jpg', 'file:///b.mp4']);
+  });
+});
+
+describe('isShareExpired', () => {
+  it('expires a held share after 10 minutes', () => {
+    expect(SHARE_HOLD_MS).toBe(600000);
+    expect(isShareExpired(1000, 1000 + SHARE_HOLD_MS - 1)).toBe(false);
+    expect(isShareExpired(1000, 1000 + SHARE_HOLD_MS)).toBe(true);
   });
 });

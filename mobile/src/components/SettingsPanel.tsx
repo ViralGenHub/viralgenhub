@@ -6,6 +6,9 @@ import { MIN_TAP, usePalette } from '../theme';
 
 type Props = {
   notificationsOn: boolean;
+  /** honest state line under the row, e.g. not available on this build */
+  notificationsHint: string | null;
+  notificationsDisabled: boolean;
   lockOn: boolean;
   signedIn: boolean;
   onToggleNotifications: (next: boolean) => void;
@@ -50,8 +53,12 @@ export function SettingsPanel(props: Props) {
 
       {row(
         'Notifications',
-        'Get told when a post goes out, fails, or a channel needs reconnecting.',
-        <Switch value={props.notificationsOn} onValueChange={props.onToggleNotifications} />
+        props.notificationsHint ?? 'Get told when a post goes out, fails, or a channel needs reconnecting.',
+        <Switch
+          value={props.notificationsOn}
+          onValueChange={props.onToggleNotifications}
+          disabled={props.notificationsDisabled}
+        />
       )}
       {row(
         'App lock',
