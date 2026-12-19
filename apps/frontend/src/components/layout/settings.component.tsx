@@ -1,5 +1,7 @@
 'use client';
 
+import { PlanManagedOnWeb } from '@gitroom/frontend/components/mobile/plan.managed';
+import { useIsNativeApp } from '@gitroom/frontend/components/mobile/native.app';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import React, {
   FC,
@@ -85,6 +87,7 @@ export const SettingsPopup: FC<{
   }, []);
 
   const t = useT();
+  const isNativeApp = useIsNativeApp();
   const list = useMemo(() => {
     const arr: { tab: string; label: string; locked?: boolean }[] = [];
     arr.push({ tab: 'global_settings', label: t('global_settings', 'Global Settings') });
@@ -231,14 +234,18 @@ export const SettingsPopup: FC<{
                         'Turn RSS feeds into scheduled posts automatically. Included in Business.'
                       )}
                   </div>
-                  <div>
-                    <a
-                      href="/billing"
-                      className="inline-flex h-[40px] px-[16px] items-center rounded-[8px] bg-btnPrimary text-white text-[14px] font-[600]"
-                    >
-                      {t('see_plans', 'See plans')}
-                    </a>
-                  </div>
+                  {isNativeApp ? (
+                    <PlanManagedOnWeb />
+                  ) : (
+                    <div>
+                      <a
+                        href="/billing"
+                        className="inline-flex h-[40px] px-[16px] items-center rounded-[8px] bg-btnPrimary text-white text-[14px] font-[600]"
+                      >
+                        {t('see_plans', 'See plans')}
+                      </a>
+                    </div>
+                  )}
                 </div>
               )}
               {tab === 'teams' &&

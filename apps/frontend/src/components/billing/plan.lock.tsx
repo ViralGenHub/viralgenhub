@@ -9,6 +9,8 @@
 import React, { FC, useCallback } from 'react';
 import clsx from 'clsx';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
+import { PlanManagedOnWeb } from '@gitroom/frontend/components/mobile/plan.managed';
+import { useIsNativeApp } from '@gitroom/frontend/components/mobile/native.app';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
   LockableFeature,
@@ -71,6 +73,7 @@ export const LockedFeatureNote: FC<{
   className?: string;
 }> = ({ feature, description, onNavigate, className }) => {
   const t = useT();
+  const isNativeApp = useIsNativeApp();
   const line = useLockedLine()(feature);
   return (
     <div
@@ -81,15 +84,21 @@ export const LockedFeatureNote: FC<{
       <div className="flex items-center gap-[8px] text-[14px]">
         <LockIcon size={14} />
         <span>
-          {line}
-          {' · '}
-          <a
-            href="/billing"
-            onClick={onNavigate}
-            className="underline font-[600] text-newTextColor"
-          >
-            {t('vgh_lock_see_plans', 'See plans')}
-          </a>
+          {isNativeApp ? (
+            <PlanManagedOnWeb className="inline" />
+          ) : (
+            <>
+              {line}
+              {' · '}
+              <a
+                href="/billing"
+                onClick={onNavigate}
+                className="underline font-[600] text-newTextColor"
+              >
+                {t('vgh_lock_see_plans', 'See plans')}
+              </a>
+            </>
+          )}
         </span>
       </div>
     </div>

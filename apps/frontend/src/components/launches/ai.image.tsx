@@ -3,6 +3,7 @@ import {
   useLockedLine,
   useOpenLockedFeature,
 } from '@gitroom/frontend/components/billing/plan.lock';
+import { isNativeAppRuntime } from '@gitroom/frontend/components/mobile/native.app';
 import { Button } from '@gitroom/react/form/button';
 import { FC, useCallback, useState } from 'react';
 import clsx from 'clsx';
@@ -76,10 +77,15 @@ ${style}
         onChange(image);
       } else {
         toaster.show(
-          t(
-            'vgh_ai_image_no_credits',
-            "You're out of AI image credits this month. Upgrade your plan on the Billing page for more."
-          ),
+          isNativeAppRuntime()
+            ? t(
+                'vgh_ai_image_no_credits_app',
+                "You're out of AI image credits this month. Your plan is managed on the web."
+              )
+            : t(
+                'vgh_ai_image_no_credits',
+                "You're out of AI image credits this month. Upgrade your plan on the Billing page for more."
+              ),
           'warning'
         );
       }

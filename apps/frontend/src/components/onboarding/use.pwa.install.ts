@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { isNativeAppRuntime } from '@gitroom/frontend/components/mobile/native.app';
 
 // Chromium fires `beforeinstallprompt` once, early, when the app is
 // installable. The event is kept at module scope so a component that mounts
@@ -67,7 +68,10 @@ export const usePwaInstall = () => {
 
   useEffect(() => {
     const compute = () => {
-      if (installed || isStandalone()) {
+      // inside the native app there is nothing to install
+      if (isNativeAppRuntime()) {
+        setState('unavailable');
+      } else if (installed || isStandalone()) {
         setState('installed');
       } else if (deferredPrompt) {
         setState('promptable');

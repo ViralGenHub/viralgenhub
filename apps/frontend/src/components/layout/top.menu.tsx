@@ -1,5 +1,6 @@
 'use client';
 
+import { useIsNativeApp } from '@gitroom/frontend/components/mobile/native.app';
 import { FC, ReactNode, useCallback } from 'react';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
@@ -424,6 +425,7 @@ export const TopMenu: FC = () => {
   const user = useUser();
   const { firstMenu, secondMenu } = useMenuItem();
   const { isGeneral, billingEnabled } = useVariables();
+  const isNativeApp = useIsNativeApp();
   return (
     <>
       <div className="flex flex-1 flex-col minCustom:gap-[20px] custom:gap-[8px] blurMe">
@@ -440,7 +442,7 @@ export const TopMenu: FC = () => {
                 if (f.requireBilling && !billingEnabled) {
                   return false;
                 }
-                if (f.name === 'Billing' && user?.isLifetime) {
+                if (f.name === 'Billing' && (user?.isLifetime || isNativeApp)) {
                   return false;
                 }
                 if (f.role) {
@@ -469,7 +471,7 @@ export const TopMenu: FC = () => {
             if (f.requireBilling && !billingEnabled) {
               return false;
             }
-            if (f.name === 'Billing' && user?.isLifetime) {
+            if (f.name === 'Billing' && (user?.isLifetime || isNativeApp)) {
               return false;
             }
             if (f.role) {

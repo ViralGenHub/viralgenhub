@@ -11,13 +11,18 @@ import { ModalWrapperComponent } from '@gitroom/frontend/components/new-launch/m
 // Opens the composer on the next free slot (asking for a set first when the
 // workspace has any). Shared by the "Create Post" button and the getting
 // started checklist; must run inside CalendarWeekProvider.
-export const useCreatePost = () => {
+export type PostPrefill = {
+  text: string;
+  media: Array<{ id: string; path: string }>;
+};
+
+export const useCreatePostPrefilled = () => {
   const fetch = useFetch();
   const modal = useModals();
   const { integrations, reloadCalendarView, sets } = useCalendar();
   const t = useT();
 
-  const createAPost = useCallback(async () => {
+  const createAPost = useCallback(async (prefill?: PostPrefill) => {
     const date = (await (await fetch('/posts/find-slot')).json()).date;
 
     const set: any = !sets.length
@@ -67,7 +72,12 @@ export const useCreatePost = () => {
             ...p,
           }))}
           {...(set?.content ? { set: JSON.parse(set.content) } : {})}
-          reopenModal={createAPost}
+          {...(prefill
+            ? {
+                onlyValues: [{ content: prefill.text, image: prefill.media }],
+              }
+            : {})}
+          reopenModal={() => createAPost()}
           mutate={reloadCalendarView}
           integrations={integrations}
           date={dayjs.utc(date).local()}
@@ -79,6 +89,11 @@ export const useCreatePost = () => {
   }, [integrations, sets]);
 
   return createAPost;
+};
+
+export const useCreatePost = () => {
+  const open = useCreatePostPrefilled();
+  return useCallback(() => open(), [open]);
 };
 
 export const NewPost = () => {

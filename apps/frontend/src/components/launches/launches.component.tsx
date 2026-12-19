@@ -1,5 +1,8 @@
 'use client';
 
+import { ComposeFromShare } from '@gitroom/frontend/components/mobile/compose.from.share';
+import { isNativeAppRuntime } from '@gitroom/frontend/components/mobile/native.app';
+import { connectInApp } from '@gitroom/frontend/components/mobile/connect.in.app';
 import {
   PlatformIcon,
   platformIconSrc,
@@ -427,10 +430,15 @@ export const MenuComponent: FC<
         totalNonDisabledChannels === user?.totalChannels
           ? {
               'data-tooltip-id': 'tooltip',
-              'data-tooltip-content': t(
-                'channel_disabled_upgrade_plan',
-                'This channel is disabled, please upgrade your plan to enable it.'
-              ),
+              'data-tooltip-content': isNativeAppRuntime()
+                ? t(
+                    'channel_disabled_plan_app',
+                    'This channel is disabled. Your plan is managed on the web.'
+                  )
+                : t(
+                    'channel_disabled_upgrade_plan',
+                    'This channel is disabled, please upgrade your plan to enable it.'
+                  ),
             }
           : {})}
         role="Handle"
@@ -576,6 +584,13 @@ export const LaunchesComponent = () => {
           return;
         }
 
+        if (
+          connectInApp(
+            `/integrations/social/${integration.identifier}?refresh=${integration.internalId}`
+          )
+        ) {
+          return;
+        }
         const { url } = await (
           await fetch(
             `/integrations/social/${integration.identifier}?refresh=${integration.internalId}`,
@@ -631,6 +646,7 @@ export const LaunchesComponent = () => {
       <EarlyAccessIntent update={() => update(true)} />
       <ChannelsAfterPayment integrations={integrations} />
       <CalendarWeekProvider integrations={sortedIntegrations}>
+        <ComposeFromShare />
         {channelsOpen && (
           <div
             className="hidden mobile:block fixed inset-0 bg-newBackdrop opacity-60 z-[149]"

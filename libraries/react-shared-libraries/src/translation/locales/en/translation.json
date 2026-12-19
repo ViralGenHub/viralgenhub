@@ -1258,5 +1258,17 @@
   "ideas_an_structure": "Structure",
   "ideas_an_look": "Look",
   "ideas_an_belief": "Viewers assume",
-  "ideas_an_reality": "The video shows"
+  "ideas_an_reality": "The video shows",
+  "mobile_plan_managed_on_web": "Your plan is managed on the web.",
+  "mobile_return_title": "Back to the app",
+  "mobile_return_signed_in": "You are signed in. Tap the button if the app does not open by itself.",
+  "mobile_return_connected": "Your channel is connected. Tap the button if the app does not open by itself.",
+  "mobile_return_button": "Return to the app",
+  "mobile_return_nothing": "There is nothing to return to here.",
+  "mobile_return_failed": "We could not finish signing you in. Open the app and try again.",
+  "mobile_connect_title": "Connecting your channel",
+  "mobile_connect_failed": "We could not start the connection. Return to the app and try again.",
+  "vgh_ai_image_no_credits_app": "You're out of AI image credits this month. Your plan is managed on the web.",
+  "channels_still_disabled_description_app": "Your plan doesn't cover all of your connected channels, so they stay disabled. Enable the ones you want from each channel's menu, up to your plan's limit. Your plan is managed on the web.",
+  "channel_disabled_plan_app": "This channel is disabled. Your plan is managed on the web."
 }
