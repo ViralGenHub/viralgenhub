@@ -115,7 +115,7 @@ const StepUpForm: FC<{ onDone: () => void }> = ({ onDone }) => {
         />
       )}
       {!!error && (
-        <div role="alert" className="text-red-400 text-[14px]">
+        <div role="alert" className="text-red-600 dark:text-red-400 text-[14px]">
           {error}
         </div>
       )}

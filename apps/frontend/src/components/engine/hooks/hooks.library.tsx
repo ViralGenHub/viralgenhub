@@ -219,7 +219,7 @@ export const HooksLibrary: FC = () => {
             aria-pressed={!category}
             className={clsx(
               'px-[10px] h-[30px] rounded-full border text-[13px]',
-              !category ? 'border-btnPrimary text-btnPrimary' : 'border-newTableBorder'
+              !category ? 'border-btnPrimary bg-btnPrimary/20 text-newTextColor' : 'border-newTableBorder'
             )}
           >
             {t('hooks_all', 'All')}
@@ -233,7 +233,7 @@ export const HooksLibrary: FC = () => {
               className={clsx(
                 'px-[10px] h-[30px] rounded-full border text-[13px]',
                 category === c.category
-                  ? 'border-btnPrimary text-btnPrimary'
+                  ? 'border-btnPrimary bg-btnPrimary/20 text-newTextColor'
                   : 'border-newTableBorder'
               )}
             >

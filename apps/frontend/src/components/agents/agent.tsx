@@ -158,7 +158,7 @@ export const AgentList: FC<{ onChange: (arr: any[]) => void }> = ({
               key={integration.id}
               className={clsx(
                 'flex gap-[12px] items-center group/profile justify-center hover:bg-boxHover rounded-e-[8px] hover:opacity-100 cursor-pointer mobile:shrink-0',
-                !selected.some((p) => p.id === integration.id) && 'opacity-20'
+                !selected.some((p) => p.id === integration.id) && 'opacity-60'
               )}
             >
               <div

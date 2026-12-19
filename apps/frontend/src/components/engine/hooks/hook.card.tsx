@@ -109,7 +109,7 @@ export const HookCard: FC<{
           }
           className={clsx(
             'h-[32px] px-[12px] rounded-[8px] border border-newTableBorder flex items-center gap-[6px]',
-            hook.saved && 'text-btnPrimary border-btnPrimary'
+            hook.saved && 'text-newTextColor border-btnPrimary bg-btnPrimary/20'
           )}
         >
           <span aria-hidden="true">{hook.saved ? '★' : '☆'}</span>

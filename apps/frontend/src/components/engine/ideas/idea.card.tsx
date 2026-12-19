@@ -70,7 +70,7 @@ export const IdeaCard: FC<{
     <div
       className={clsx(
         'flex flex-col gap-[8px] p-[12px] rounded-[12px] border border-newTableBorder bg-newBgColor text-[13px]',
-        expired && idea.status === 'NEW' && 'opacity-60'
+        expired && idea.status === 'NEW' && 'opacity-75'
       )}
       data-testid="idea-card"
     >
