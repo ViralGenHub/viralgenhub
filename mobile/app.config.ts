@@ -27,7 +27,7 @@ const config: ExpoConfig = {
     package: 'com.viralgenhub.app',
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
-      backgroundColor: '#0b0b12',
+      backgroundColor: '#6b3cc5',
     },
     permissions: [
       'android.permission.CAMERA',
@@ -54,7 +54,7 @@ const config: ExpoConfig = {
         image: './assets/splash.png',
         imageWidth: 200,
         resizeMode: 'contain',
-        backgroundColor: '#0b0b12',
+        backgroundColor: '#6b3cc5',
       },
     ],
     [
