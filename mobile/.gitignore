@@ -16,3 +16,6 @@ web-build/
 *.mobileprovision
 npm-debug.*
 expo-env.d.ts
+
+# Firebase config for Android push (never committed)
+google-services.json

@@ -1,4 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { ExpoConfig } from 'expo/config';
+
+// Expo push on Android needs Firebase. The file is never committed (see .gitignore); builds without it still
+// work, the app then reports "Notifications are not available on this build" in Settings.
+const googleServicesPath = path.resolve(__dirname, process.env.GOOGLE_SERVICES_JSON || './google-services.json');
+const hasGoogleServices = fs.existsSync(googleServicesPath);
 
 const config: ExpoConfig = {
   name: 'ViralGenHub',
@@ -12,7 +19,6 @@ const config: ExpoConfig = {
   ios: {
     bundleIdentifier: 'com.viralgenhub.app',
     supportsTablet: false,
-    associatedDomains: ['applinks:app.viralgenhub.com'],
     infoPlist: {
       NSCameraUsageDescription:
         'ViralGenHub uses the camera when you take a photo or video to attach to a post.',
@@ -35,14 +41,7 @@ const config: ExpoConfig = {
       'android.permission.POST_NOTIFICATIONS',
       'android.permission.USE_BIOMETRIC',
     ],
-    intentFilters: [
-      {
-        action: 'VIEW',
-        autoVerify: true,
-        data: [{ scheme: 'https', host: 'app.viralgenhub.com' }],
-        category: ['BROWSABLE', 'DEFAULT'],
-      },
-    ],
+    ...(hasGoogleServices ? { googleServicesFile: googleServicesPath } : {}),
   },
   plugins: [
     'expo-router',
@@ -84,6 +83,7 @@ const config: ExpoConfig = {
       },
     ],
   ],
+  extra: { androidPushConfigured: hasGoogleServices },
   experiments: { typedRoutes: false },
 };
 
