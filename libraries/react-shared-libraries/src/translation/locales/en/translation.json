@@ -1249,5 +1249,14 @@
   "hooks_seen_times": "Seen {{n}} times",
   "hooks_seen_on": "Seen on",
   "hooks_seen_once": "Seen once",
-  "hooks_example": "Example"
+  "hooks_example": "Example",
+  "ideas_copied": "Copied",
+  "ideas_copy_for_ai": "Copy for AI",
+  "ideas_analysis": "Why it worked",
+  "ideas_an_idea": "Idea",
+  "ideas_an_hook": "Hook",
+  "ideas_an_structure": "Structure",
+  "ideas_an_look": "Look",
+  "ideas_an_belief": "Viewers assume",
+  "ideas_an_reality": "The video shows"
 }

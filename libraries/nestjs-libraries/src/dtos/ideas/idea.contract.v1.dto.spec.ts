@@ -130,6 +130,18 @@ describe('parseIdeaContracts (contract v1.1)', () => {
     expect(c.source.hook).toBe('Their own title');
   });
 
+  it('accepts the optional analysis and rejects a malformed section or unknown key', async () => {
+    const analysis = {
+      hook_formula: 'What if [thing] suddenly [changed]?',
+      belief: 'a', reality: 'b', why_it_works: 'c', visual_hook: 'd',
+      sections: [{ name: 'hook', start_s: 0, end_s: 4, purpose: 'x' }],
+    };
+    const [c] = await parseIdeaContracts(v11({}, { analysis }));
+    expect(c.analysis?.sections?.[0].name).toBe('hook');
+    expect(await code(v11({}, { analysis: { sections: [{ name: 'hook', start_s: 'no', end_s: 4 }] } }))).not.toBeNull();
+    expect(await code(v11({}, { analysis: { transcript: 'their words' } }))).not.toBeNull();
+  });
+
   it('rejects an embed host that is not allow-listed', async () => {
     expect(await code(v11({ embed_url: 'https://evil.example.com/embed/1' }))).toMatchObject({
       status: 422,

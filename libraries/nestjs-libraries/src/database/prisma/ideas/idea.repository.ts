@@ -27,6 +27,7 @@ const ideaSelect = {
   blueprintRef: true,
   provenance: true,
   sound: true,
+  analysis: true,
   sourceThumbnailUrl: true,
   sourceEmbedUrl: true,
   sourceHook: true,
