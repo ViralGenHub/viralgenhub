@@ -5,6 +5,7 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
   clearMobileMarker,
+  readMobileChallenge,
   readMobileMarker,
 } from '@gitroom/frontend/components/mobile/native.app';
 import { returnToAppUrl } from '@gitroom/frontend/components/mobile/connect.path';
@@ -13,7 +14,8 @@ type State =
   | { kind: 'working' }
   | { kind: 'ready'; url: string; connected: boolean }
   | { kind: 'nothing' }
-  | { kind: 'failed' };
+  | { kind: 'failed' }
+  | { kind: 'nochallenge' };
 
 // Shown in the phone's ordinary browser when a sign-in or a channel connect
 // that the app started has finished there. Login: trades the session for a
@@ -35,7 +37,18 @@ export const MobileReturn: FC = () => {
       try {
         let url: string;
         if (marker === 'login') {
-          const res = await fetch('/user/mobile/handoff', { method: 'POST' });
+          // no challenge, no code: a sign-in that did not start in the app
+          // cannot be handed to it
+          const challenge = readMobileChallenge();
+          if (!challenge) {
+            clearMobileMarker();
+            setState({ kind: 'nochallenge' });
+            return;
+          }
+          const res = await fetch('/user/mobile/handoff', {
+            method: 'POST',
+            body: JSON.stringify({ purpose: 'login', challenge }),
+          });
           const body = await res.json().catch(() => null);
           if (!res.ok || !body?.code) {
             setState({ kind: 'failed' });
@@ -89,6 +102,22 @@ export const MobileReturn: FC = () => {
             {t('mobile_return_nothing', 'There is nothing to return to here.')}
           </div>
         )}
+        {state.kind === 'nochallenge' && (
+          <>
+            <div className="text-[14px]">
+              {t(
+                'mobile_return_nochallenge',
+                'This sign-in did not start in the app, so it cannot be handed back to it. Open the app and try again.'
+              )}
+            </div>
+            <a
+              href={returnToAppUrl('connect')}
+              className="inline-flex h-[44px] px-[20px] items-center rounded-[8px] bg-btnPrimary text-white text-[15px] font-[600]"
+            >
+              {t('mobile_return_button', 'Return to the app')}
+            </a>
+          </>
+        )}
         {state.kind === 'failed' && (
           <div className="text-[14px]">
             {t(
@@ -97,6 +126,12 @@ export const MobileReturn: FC = () => {
             )}
           </div>
         )}
+        <a
+          href="/launches"
+          className="text-[14px] underline text-textColor"
+        >
+          {t('mobile_return_continue_browser', 'Continue in this browser')}
+        </a>
       </div>
     </div>
   );

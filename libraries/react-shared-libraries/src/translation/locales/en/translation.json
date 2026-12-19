@@ -1270,5 +1270,16 @@
   "mobile_connect_failed": "We could not start the connection. Return to the app and try again.",
   "vgh_ai_image_no_credits_app": "You're out of AI image credits this month. Your plan is managed on the web.",
   "channels_still_disabled_description_app": "Your plan doesn't cover all of your connected channels, so they stay disabled. Enable the ones you want from each channel's menu, up to your plan's limit. Your plan is managed on the web.",
-  "channel_disabled_plan_app": "This channel is disabled. Your plan is managed on the web."
+  "channel_disabled_plan_app": "This channel is disabled. Your plan is managed on the web.",
+  "mobile_return_nochallenge": "This sign-in did not start in the app, so it cannot be handed back to it. Open the app and try again.",
+  "mobile_return_continue_browser": "Continue in this browser",
+  "mobile_continue_title": "Connect a channel",
+  "mobile_continue_as": "Continue as",
+  "mobile_continue_in": "in",
+  "mobile_continue_to_connect": "to connect a channel",
+  "mobile_continue_switch": "This browser is already signed in. Continuing will switch it to this account.",
+  "mobile_continue_button": "Continue",
+  "mobile_continue_cancel": "Cancel",
+  "mobile_continue_invalid": "This link has expired or was already used. Go back to the app and try again.",
+  "mobile_compose_no_channel": "Connect a channel first, then share again."
 }

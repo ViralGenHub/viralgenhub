@@ -2,6 +2,14 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { getCookieUrlFromDomain } from '@gitroom/helpers/subdomain/subdomain.management';
 import { internalFetch } from '@gitroom/helpers/utils/internal.fetch';
+import {
+  isValidChallenge,
+  MOBILE_CHALLENGE_COOKIE,
+  MOBILE_MARKER_COOKIE,
+  MOBILE_MARKER_MAX_AGE_S,
+  MOBILE_MARKER_PATH,
+  mobileMarkerCookieDomain,
+} from '@gitroom/helpers/utils/mobile.app';
 import acceptLanguage from 'accept-language';
 import {
   cookieName,
@@ -50,7 +58,9 @@ export async function proxy(request: NextRequest) {
     nextUrl.pathname.startsWith('/icons/') ||
     // the consent screen of MCP / OAuth clients handles signed-out visitors
     // itself (sign in and come back, or connect a self-hosted instance)
-    nextUrl.pathname.startsWith('/oauth/authorize')
+    nextUrl.pathname.startsWith('/oauth/authorize') ||
+    // the "continue as ..." page behind the app's connect link works signed out
+    nextUrl.pathname === '/mobile/continue'
   ) {
     return topResponse;
   }
@@ -116,12 +126,18 @@ export async function proxy(request: NextRequest) {
     nextUrl.searchParams.get('mobile') === 'login'
   ) {
     const back = NextResponse.redirect(new URL('/mobile/return', nextUrl.href));
-    back.cookies.set('vgh_mobile', 'login', {
-      path: '/',
-      maxAge: 1800,
-      sameSite: 'lax',
+    const cookie = {
+      path: MOBILE_MARKER_PATH,
+      maxAge: MOBILE_MARKER_MAX_AGE_S,
+      sameSite: 'lax' as const,
+      domain: mobileMarkerCookieDomain(process.env.FRONTEND_URL),
       ...(!process.env.NOT_SECURED ? { secure: true } : {}),
-    });
+    };
+    back.cookies.set(MOBILE_MARKER_COOKIE, 'login', cookie);
+    const challenge = nextUrl.searchParams.get('challenge');
+    if (isValidChallenge(challenge)) {
+      back.cookies.set(MOBILE_CHALLENGE_COOKIE, challenge, cookie);
+    }
     return back;
   }
 

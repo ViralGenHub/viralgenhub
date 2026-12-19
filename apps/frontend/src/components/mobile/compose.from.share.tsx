@@ -3,6 +3,8 @@
 import { FC, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { useToaster } from '@gitroom/react/toaster/toaster';
 import { parseComposeQuery } from '@gitroom/helpers/utils/mobile.app';
 import { useCalendar } from '@gitroom/frontend/components/launches/calendar.context';
 import { useCreatePostPrefilled } from '@gitroom/frontend/components/launches/new.post';
@@ -16,12 +18,16 @@ import { useCreatePostPrefilled } from '@gitroom/frontend/components/launches/ne
 export const ComposeFromShare: FC = () => {
   const params = useSearchParams();
   const fetch = useFetch();
+  const t = useT();
+  const toaster = useToaster();
   const { integrations } = useCalendar();
   const open = useCreatePostPrefilled();
   const done = useRef(false);
 
   useEffect(() => {
-    if (done.current || !integrations?.length) {
+    // the channel list is loaded before this component renders: undefined means
+    // not yet, an empty list means the workspace really has no channels
+    if (done.current || !integrations) {
       return;
     }
     const query = parseComposeQuery(params);
@@ -37,6 +43,14 @@ export const ComposeFromShare: FC = () => {
       '',
       url.pathname + (url.search || '') + url.hash
     );
+    // nothing to post to: show the normal empty state and say what to do
+    if (!integrations.length) {
+      toaster.show(
+        t('mobile_compose_no_channel', 'Connect a channel first, then share again.'),
+        'warning'
+      );
+      return;
+    }
 
     (async () => {
       const found = await Promise.all(

@@ -3,8 +3,13 @@
 import { useSyncExternalStore } from 'react';
 import {
   isNativeAppUserAgent,
+  isValidChallenge,
+  MOBILE_CHALLENGE_COOKIE,
   MOBILE_MARKER_COOKIE,
+  MOBILE_MARKER_MAX_AGE_S,
+  MOBILE_MARKER_PATH,
   MobileMarker,
+  mobileMarkerCookieDomain,
   parseMobileMarker,
 } from '@gitroom/helpers/utils/mobile.app';
 
@@ -41,27 +46,47 @@ export const postToApp = (message: NativeAppMessage): boolean => {
 
 // ---- the vgh_mobile marker (phone's ordinary browser, mid hand-off) -----------------
 
-export const readMobileMarker = (): MobileMarker | null => {
+const readCookie = (name: string): string | null => {
   if (typeof document === 'undefined') {
     return null;
   }
-  const hit = document.cookie
-    .split('; ')
-    .find((c) => c.startsWith(MOBILE_MARKER_COOKIE + '='));
-  return parseMobileMarker(hit ? hit.split('=')[1] : null);
+  const hit = document.cookie.split('; ').find((c) => c.startsWith(name + '='));
+  return hit ? hit.slice(name.length + 1) : null;
 };
 
-export const writeMobileMarker = (marker: MobileMarker) => {
+// Same name, domain, path and lifetime the backend and the proxy use (one
+// definition in mobile.app.ts), so what any of them sets, any of them can clear.
+const writeCookie = (name: string, value: string, maxAge: number) => {
+  const domain = mobileMarkerCookieDomain(window.location.hostname);
+  const secure = window.location.protocol === 'https:' ? ';secure' : '';
+  document.cookie =
+    `${name}=${value};path=${MOBILE_MARKER_PATH};max-age=${maxAge};samesite=lax` +
+    `${domain ? `;domain=${domain}` : ''}${secure}`;
+};
+
+export const readMobileMarker = (): MobileMarker | null =>
+  parseMobileMarker(readCookie(MOBILE_MARKER_COOKIE));
+
+export const readMobileChallenge = (): string | null => {
+  const c = readCookie(MOBILE_CHALLENGE_COOKIE);
+  return isValidChallenge(c) ? c : null;
+};
+
+// `challenge` (the app's PKCE challenge) is kept next to the marker
+export const writeMobileMarker = (marker: MobileMarker, challenge?: string | null) => {
   if (typeof document === 'undefined') {
     return;
   }
-  const secure = window.location.protocol === 'https:' ? ';secure' : '';
-  document.cookie = `${MOBILE_MARKER_COOKIE}=${marker};path=/;max-age=1800;samesite=lax${secure}`;
+  writeCookie(MOBILE_MARKER_COOKIE, marker, MOBILE_MARKER_MAX_AGE_S);
+  if (isValidChallenge(challenge)) {
+    writeCookie(MOBILE_CHALLENGE_COOKIE, challenge, MOBILE_MARKER_MAX_AGE_S);
+  }
 };
 
 export const clearMobileMarker = () => {
   if (typeof document === 'undefined') {
     return;
   }
-  document.cookie = `${MOBILE_MARKER_COOKIE}=;path=/;max-age=0;samesite=lax`;
+  writeCookie(MOBILE_MARKER_COOKIE, '', 0);
+  writeCookie(MOBILE_CHALLENGE_COOKIE, '', 0);
 };

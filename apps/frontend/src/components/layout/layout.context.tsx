@@ -7,6 +7,7 @@ import { areYouSure } from '@gitroom/frontend/components/layout/new-modal';
 import { useReturnUrl } from '@gitroom/frontend/app/(app)/auth/return.url.component';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import {
+  clearMobileMarker,
   isNativeAppRuntime,
   readMobileMarker,
 } from '@gitroom/frontend/components/mobile/native.app';
@@ -76,6 +77,11 @@ function LayoutContextInner(params: { children: ReactNode }) {
       ) {
         window.location.href = '/mobile/return';
         return true;
+      }
+      // a normal sign-in that is not part of a mobile hand-off must not leave a
+      // marker behind (it would send a later sign-in to the app)
+      if (reloadOrOnboarding && readMobileMarker()) {
+        clearMobileMarker();
       }
       if (reloadOrOnboarding) {
         const getAndClear = returnUrl.getAndClear();
