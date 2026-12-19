@@ -236,6 +236,64 @@ export class IdeaSoundDto {
   platform_sound?: IdeaPlatformSoundDto | null;
 }
 
+export class IdeaSectionDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(12)
+  name: string;
+
+  @IsNumber()
+  @Min(0)
+  @Max(7200)
+  start_s: number;
+
+  @IsNumber()
+  @Min(0)
+  @Max(7200)
+  end_s: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  purpose?: string | null;
+}
+
+// v1.1 optional: the engine's own-words reading of why the source video worked.
+// Never carries the source's wording; the engine drops a formula that copies it.
+export class IdeaAnalysisDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  hook_formula?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  belief?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  reality?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  why_it_works?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  visual_hook?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @ValidateNested({ each: true })
+  @Type(() => IdeaSectionDto)
+  sections?: IdeaSectionDto[] | null;
+}
+
 export class IdeaTargetPlatformDto {
   @IsString()
   @MinLength(1)
@@ -376,6 +434,11 @@ export class IdeaContractV1Dto {
   @ValidateNested()
   @Type(() => IdeaSoundDto)
   sound?: IdeaSoundDto | null;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => IdeaAnalysisDto)
+  analysis?: IdeaAnalysisDto | null;
 }
 
 const fieldPaths = (errors: ValidationError[], prefix = ''): string[] =>

@@ -2126,6 +2126,7 @@ model Idea {
   blueprintRef      String?
   provenance        Json
   sound             Json?
+  analysis          Json?
   sourceThumbnailUrl String?
   sourceEmbedUrl    String?
   sourceHook        String?

@@ -14,6 +14,10 @@ import {
   whyLines,
 } from '@gitroom/frontend/components/engine/ideas/idea.view';
 import { IdeaOdds } from '@gitroom/frontend/components/engine/ideas/idea.card';
+import {
+  AnalysisPanel,
+  CopyForAi,
+} from '@gitroom/frontend/components/engine/ideas/idea.analysis';
 
 export // Nothing from the platform loads until the user clicks: a poster stands in
 // for the official player.
@@ -186,7 +190,11 @@ export const IdeaDetail: FC<{
   return (
     <div className="flex flex-col gap-[16px] text-[14px]">
       <OriginalPlayer idea={idea} />
+      <AnalysisPanel idea={idea} />
       <SoundPanel idea={idea} />
+      <div>
+        <CopyForAi idea={idea} />
+      </div>
 
       {!!idea.claim && (
         <div>

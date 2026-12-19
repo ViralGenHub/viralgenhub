@@ -143,6 +143,7 @@ export class IdeaService {
       sourcePercentile: c.source.percentile ?? null,
       provenance: c.provenance as unknown as Prisma.InputJsonValue,
       sound: (c.sound ?? Prisma.JsonNull) as unknown as Prisma.InputJsonValue,
+      analysis: (c.analysis ?? Prisma.JsonNull) as unknown as Prisma.InputJsonValue,
       sourceThumbnailUrl: c.source.thumbnail_url || null,
       sourceEmbedUrl: c.source.embed_url || null,
       sourceHook: c.source.hook || null,

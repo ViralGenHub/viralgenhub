@@ -42,9 +42,91 @@ export type IdeaItem = {
   draftGroup: string | null;
   // contract v1.1, all optional (older rows have none)
   sound?: IdeaSound | null;
+  analysis?: IdeaAnalysis | null;
   sourceThumbnailUrl?: string | null;
   sourceEmbedUrl?: string | null;
   sourceHook?: string | null;
+};
+
+export type IdeaSection = {
+  name: string;
+  start_s: number;
+  end_s: number;
+  purpose?: string | null;
+};
+
+// The engine's own-words reading of why the source worked (all optional).
+export type IdeaAnalysis = {
+  hook_formula?: string | null;
+  belief?: string | null;
+  reality?: string | null;
+  why_it_works?: string | null;
+  visual_hook?: string | null;
+  sections?: IdeaSection[] | null;
+};
+
+export type AnalysisTab = 'idea' | 'hook' | 'structure' | 'look';
+
+const has = (s: string | null | undefined) => !!(s && s.trim());
+
+// Tabs that have something to show, in a fixed order.
+export const analysisTabs = (a: IdeaAnalysis | null | undefined): AnalysisTab[] => {
+  const out: AnalysisTab[] = [];
+  if (!a) {
+    return out;
+  }
+  if (has(a.belief) || has(a.reality) || has(a.why_it_works)) {
+    out.push('idea');
+  }
+  if (has(a.hook_formula)) {
+    out.push('hook');
+  }
+  if (a.sections?.length) {
+    out.push('structure');
+  }
+  if (has(a.visual_hook)) {
+    out.push('look');
+  }
+  return out;
+};
+
+export const sectionTime = (s: IdeaSection) =>
+  `${Math.round(s.start_s)}\u2013${Math.round(s.end_s)}s`;
+
+// One idea as clean markdown, for pasting into any assistant. Our own words
+// and public facts only: the source's title/wording is left out on purpose.
+export const ideaMarkdown = (i: IdeaItem): string => {
+  const L: string[] = [`# ${i.topic}`];
+  if (has(i.claim)) {
+    L.push('', `**Our angle:** ${i.claim}`);
+  }
+  const src = [platformName(i.sourcePlatform), i.sourceChannel].filter(Boolean).join(' \u00b7 ');
+  const x = i.sourceOutlier == null ? '' : `, ${(Math.round(i.sourceOutlier * 10) / 10).toString()}x the channel median`;
+  if (src || i.sourceUrl) {
+    L.push('', `**Source:** ${src}${x}${i.sourceUrl ? ` (${i.sourceUrl})` : ''}`);
+  }
+  if (i.why?.length) {
+    L.push('', '## Why now', ...i.why.map((w) => `- ${w}`));
+  }
+  const a = i.analysis;
+  if (a) {
+    if (has(a.belief) || has(a.reality)) {
+      L.push('', '## Belief vs reality');
+      if (has(a.belief)) L.push(`- Belief: ${a.belief}`);
+      if (has(a.reality)) L.push(`- Reality: ${a.reality}`);
+    }
+    if (has(a.why_it_works)) L.push('', '## Why it works', a.why_it_works as string);
+    if (has(a.hook_formula)) L.push('', '## Hook formula', a.hook_formula as string);
+    if (a.sections?.length) {
+      L.push('', '## Structure', ...a.sections.map((s) => `- ${s.name} (${sectionTime(s)})${has(s.purpose) ? `: ${s.purpose}` : ''}`));
+    }
+    if (has(a.visual_hook)) L.push('', '## Opening visual', a.visual_hook as string);
+  }
+  const snd = soundSummary(i.sound);
+  if (snd) {
+    L.push('', '## Sound', snd);
+  }
+  return L.join('\n') + '\n';
 };
 
 export type IdeaSound = {

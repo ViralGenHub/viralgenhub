@@ -296,6 +296,22 @@ describe('IdeaService.approve', () => {
 });
 
 describe('IdeaService v1.1 and starter text', () => {
+  it('stores the full analysis when sent and leaves it empty otherwise', async () => {
+    const { repo, service } = make();
+    const analysis = {
+      hook_formula: 'What if [thing] suddenly [changed]?',
+      belief: 'Eclipses are rare and hard to picture',
+      reality: 'It is a simple alignment',
+      why_it_works: 'A playful opening, then a clear visual',
+      visual_hook: 'Crash zoom into a planet',
+      sections: [{ name: 'hook', start_s: 0, end_s: 4, purpose: 'Open playfully' }],
+    };
+    await service.upsertContract('orgA', contract({ contract_version: '1.1', analysis }));
+    expect(repo.ideas[0]).toMatchObject({ analysis });
+    await service.upsertContract('orgA', contract({ id: 'oe_example_youtube_0123456788' }));
+    expect(repo.ideas[1].analysis).toBeDefined();
+  });
+
   it('stores sound and the new source fields; v1 leaves them empty', async () => {
     const { repo, service } = make();
     await service.upsertContract(

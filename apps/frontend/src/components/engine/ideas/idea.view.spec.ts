@@ -178,3 +178,33 @@ describe('triage helpers', () => {
     expect(triageKeyIgnored({ ...base, targetTag: 'BUTTON' })).toBe(false);
   });
 });
+
+describe('analysis helpers', () => {
+  const a = {
+    belief: 'Eclipses are rare',
+    reality: 'A simple alignment',
+    why_it_works: 'Playful, then clear',
+    hook_formula: 'What if [thing] [changed]?',
+    visual_hook: 'Crash zoom',
+    sections: [{ name: 'hook', start_s: 0, end_s: 4.2, purpose: 'Open' }],
+  };
+  it('lists only tabs that have content, in a fixed order', () => {
+    const { analysisTabs } = require('./idea.view');
+    expect(analysisTabs(null)).toEqual([]);
+    expect(analysisTabs({ visual_hook: 'x' })).toEqual(['look']);
+    expect(analysisTabs(a)).toEqual(['idea', 'hook', 'structure', 'look']);
+    expect(analysisTabs({ belief: '  ' })).toEqual([]);
+  });
+  it('writes clean markdown without the source wording', () => {
+    const { ideaMarkdown } = require('./idea.view');
+    const md = ideaMarkdown(
+      idea({ topic: 'Solar eclipse', claim: 'Our take', sourcePlatform: 'youtube', sourceChannel: 'Chan', sourceOutlier: 12.34,
+             sourceUrl: 'https://youtu.be/abc', sourceHook: 'THEIR TITLE', why: ['Still gaining'], analysis: a, sound: { summary: 'Calm voice' } })
+    );
+    expect(md).toContain('# Solar eclipse');
+    expect(md).toContain('12.3x the channel median');
+    expect(md).toContain('- hook (0–4s): Open');
+    expect(md).toContain('## Hook formula');
+    expect(md).not.toContain('THEIR TITLE');
+  });
+});
