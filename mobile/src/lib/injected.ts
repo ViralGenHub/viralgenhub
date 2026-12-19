@@ -6,6 +6,8 @@ export type NativeFetchInit = {
   url: string;
   method: 'GET' | 'POST';
   body?: unknown;
+  /** Extra request headers (e.g. x-vgh-mobile). Content-Type is added when there is a body. */
+  headers?: Record<string, string>;
 };
 
 export function buildNativeFetchScript(init: NativeFetchInit): string {
@@ -14,6 +16,7 @@ export function buildNativeFetchScript(init: NativeFetchInit): string {
     url: init.url,
     method: init.method,
     body: init.body === undefined ? null : JSON.stringify(init.body),
+    headers: init.headers ?? {},
   });
   return `(function(){
   var p = ${payload};
@@ -21,6 +24,7 @@ export function buildNativeFetchScript(init: NativeFetchInit): string {
     window.ReactNativeWebView.postMessage(JSON.stringify({type:'native-result', id:p.id, ok:ok, status:status, body:body}));
   };
   var headers = {};
+  for (var k in p.headers) { if (Object.prototype.hasOwnProperty.call(p.headers, k)) headers[k] = p.headers[k]; }
   if (p.body !== null) headers['Content-Type'] = 'application/json';
   fetch(p.url, {method:p.method, credentials:'include', headers:headers, body:p.body === null ? undefined : p.body})
     .then(function(r){

@@ -1,6 +1,7 @@
 import { notificationTargetPath, parseAuthResult, parseDeepLink } from '../src/lib/deeplink';
 import {
-  buildConnectUrl, buildLoginUrl, buildRedeemUrl, CONNECT_HANDOFF_BODY, extractHandoffCode, isConnectPath,
+  buildConnectUrl, buildLoginUrl, buildRedeemBody, buildRedeemEndpoint, CONNECT_HANDOFF_BODY, extractHandoffCode, isConnectPath,
+  MOBILE_HEADERS, redeemSucceeded, SIGN_IN_FAILED_MESSAGE,
 } from '../src/lib/handoff';
 
 const BASE = 'https://app.viralgenhub.com';
@@ -44,6 +45,11 @@ describe('notificationTargetPath', () => {
     expect(notificationTargetPath({ url: '//evil.com' })).toBeNull();
     expect(notificationTargetPath(null)).toBeNull();
   });
+  it('refuses api, auth and mobile hand-off paths', () => {
+    expect(notificationTargetPath({ url: '/api/auth/mobile/redeem?code=a&verifier=b' })).toBeNull();
+    expect(notificationTargetPath({ url: '/auth/login' })).toBeNull();
+    expect(notificationTargetPath({ url: '/mobile/continue?code=x' })).toBeNull();
+  });
 });
 
 describe('handoff urls', () => {
@@ -52,11 +58,19 @@ describe('handoff urls', () => {
       'https://app.viralgenhub.com/auth?mobile=login&challenge=abc_DEF-123&via=GOOGLE'
     );
   });
-  it('builds the redeem url with code, verifier and next', () => {
-    expect(buildRedeemUrl(API, 'a b', 'ver_1-x', '/launches')).toBe(
-      'https://app.viralgenhub.com/api/auth/mobile/redeem?code=a%20b&verifier=ver_1-x&next=%2Flaunches'
-    );
-    expect(buildRedeemUrl(API, 'c', 'v', '//evil')).toContain('next=%2F');
+  it('redeems with a POST body, never a URL carrying the code or verifier', () => {
+    expect(buildRedeemEndpoint(API)).toBe('https://app.viralgenhub.com/api/auth/mobile/redeem');
+    expect(buildRedeemEndpoint(API)).not.toMatch(/code|verifier|\?/);
+    expect(buildRedeemBody('a b', 'ver_1-x')).toEqual({ code: 'a b', verifier: 'ver_1-x' });
+    expect(MOBILE_HEADERS).toEqual({ 'x-vgh-mobile': '1' });
+  });
+  it('treats only {ok:true} as a completed sign-in', () => {
+    expect(redeemSucceeded({ ok: true, body: { ok: true } })).toBe(true);
+    expect(redeemSucceeded({ ok: false, body: { message: 'invalid_or_expired' } })).toBe(false);
+    expect(redeemSucceeded({ ok: true, body: null })).toBe(false);
+    expect(redeemSucceeded({ ok: true, body: { ok: 'yes' } })).toBe(false);
+    expect(redeemSucceeded(undefined)).toBe(false);
+    expect(SIGN_IN_FAILED_MESSAGE).toBe('Sign-in did not complete. Try again.');
   });
   it('builds the connect url on the web page, with no verifier or mobile=connect', () => {
     const path = '/mobile/connect?start=%2Fintegrations%2Fsocial%2Fx';

@@ -15,14 +15,26 @@ export function buildLoginUrl(baseUrl: string, challenge: string, provider: Logi
   return `${baseUrl}/auth?mobile=login&challenge=${encodeURIComponent(challenge)}&via=${provider}`;
 }
 
-/** Redeem URL loaded in the WebView once the auth session returned a code for this verifier. */
-export function buildRedeemUrl(apiUrl: string, code: string, verifier: string, next: string = '/launches'): string {
-  const safeNext = isSafeRelativePath(next) ? next : '/';
-  return (
-    `${apiUrl}/auth/mobile/redeem?code=${encodeURIComponent(code)}` +
-    `&verifier=${encodeURIComponent(verifier)}&next=${encodeURIComponent(safeNext)}`
-  );
+/** Where the app trades the sign-in code and verifier for a session (POST, run inside the WebView page). */
+export function buildRedeemEndpoint(apiUrl: string): string {
+  return `${apiUrl}/auth/mobile/redeem`;
 }
+
+/** Body of POST /auth/mobile/redeem. */
+export function buildRedeemBody(code: string, verifier: string): { code: string; verifier: string } {
+  return { code, verifier };
+}
+
+/** The server refuses the hand-off endpoints without this header (forces a CORS preflight cross-site). */
+export const MOBILE_HEADERS = { 'x-vgh-mobile': '1' } as const;
+
+/** True when the redeem response says the session was started. */
+export function redeemSucceeded(result: { ok: boolean; body: unknown } | null | undefined): boolean {
+  if (!result?.ok || !result.body || typeof result.body !== 'object') return false;
+  return (result.body as Record<string, unknown>).ok === true;
+}
+
+export const SIGN_IN_FAILED_MESSAGE = 'Sign-in did not complete. Try again.';
 
 /** Web page opened in the system browser to connect a channel. */
 export function buildConnectUrl(baseUrl: string, code: string, path: string): string | null {

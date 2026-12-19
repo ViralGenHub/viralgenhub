@@ -1,5 +1,5 @@
 import { APP_SCHEME } from './config';
-import { isSafeRelativePath } from './urls';
+import { isSafeExternalPath } from './urls';
 
 export type DeepLink = { kind: 'return'; path: string };
 
@@ -39,7 +39,7 @@ export function parseDeepLink(url: string | null | undefined): DeepLink | null {
   if (!url || typeof url !== 'string') return null;
   if (schemeHost(url) !== 'return') return null;
   const path = queryParam(url, 'path');
-  return { kind: 'return', path: isSafeRelativePath(path) ? path : '/launches' };
+  return { kind: 'return', path: isSafeExternalPath(path) ? path : '/launches' };
 }
 
 /** The sign-in code from the auth session result `viralgenhub://auth?code=X`, or null. */
@@ -54,5 +54,5 @@ export function parseAuthResult(url: string | null | undefined): string | null {
 export function notificationTargetPath(data: unknown): string | null {
   if (!data || typeof data !== 'object') return null;
   const url = (data as Record<string, unknown>).url;
-  return isSafeRelativePath(url) ? url : null;
+  return isSafeExternalPath(url) ? url : null;
 }

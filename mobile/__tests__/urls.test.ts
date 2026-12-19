@@ -1,5 +1,5 @@
 import {
-  isInternalUrl, isSafeRelativePath, isTrustedOrigin, tabForPath, toAbsoluteUrl, toRelativePath, isAuthPath,
+  isInternalUrl, isSafeExternalPath, isSafeRelativePath, isTrustedOrigin, tabForPath, toAbsoluteUrl, toRelativePath, isAuthPath,
 } from '../src/lib/urls';
 
 const BASE = 'https://app.viralgenhub.com';
@@ -64,5 +64,19 @@ describe('isTrustedOrigin (bridge message origin)', () => {
     expect(isTrustedOrigin('viralgenhub://auth', BASE)).toBe(false);
     expect(isTrustedOrigin(undefined, BASE)).toBe(false);
     expect(isTrustedOrigin('', BASE)).toBe(false);
+  });
+});
+
+describe('isSafeExternalPath (paths that came from outside the app)', () => {
+  it.each(['/', '/launches', '/launches?compose=1', '/settings?tab=global_settings', '/integrations/social/x', '/apixyz', '/authors', '/mobiles'])('accepts %s', (p) => {
+    expect(isSafeExternalPath(p)).toBe(true);
+  });
+  it.each([
+    '/api', '/api/', '/api?x=1', '/api/auth/mobile/redeem?code=a&verifier=b', '/API/x',
+    '/%61pi/x', '/%2561pi/x', '/launches/../api/x', '/./api/x', '//api/x',
+    '/auth', '/auth/login', '/auth?mobile=login', '/AUTH/x', '/mobile/continue?code=x', '/mobile/return', '/mobile/connect?start=%2Fx',
+    '//evil.com', 'https://evil.com', '/\\evil', '/%', '', null, 5,
+  ])('rejects %p', (p) => {
+    expect(isSafeExternalPath(p)).toBe(false);
   });
 });

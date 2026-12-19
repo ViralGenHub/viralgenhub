@@ -17,6 +17,33 @@ export function isSafeRelativePath(path: unknown): path is string {
   return true;
 }
 
+/**
+ * A path that came from outside the app's own UI (return link, push data.url): safe relative path AND not
+ * the API, the auth endpoints or the mobile hand-off pages. Percent-encoding, dot segments and case are
+ * resolved first so /%61pi/x, /launches/../api/x and /API/x are caught too.
+ */
+export function isSafeExternalPath(path: unknown): path is string {
+  if (!isSafeRelativePath(path)) return false;
+  let pathname = path.slice(0, path.search(/[?#]/) === -1 ? undefined : path.search(/[?#]/));
+  try {
+    // decode twice: a double-encoded segment must not slip through
+    pathname = decodeURIComponent(decodeURIComponent(pathname));
+  } catch {
+    return false;
+  }
+  if (/[\u0000-\u001f\u007f\\]/.test(pathname)) return false;
+  const out: string[] = [];
+  for (const part of pathname.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') out.pop();
+    else out.push(part);
+  }
+  const first = (out[0] ?? '').toLowerCase();
+  if (first === 'api' || first === 'auth') return false;
+  if (first === 'mobile') return false;
+  return true;
+}
+
 export function hostOf(url: string): string | null {
   const match = /^https?:\/\/([^/?#]+)/i.exec(url);
   if (!match) return null;

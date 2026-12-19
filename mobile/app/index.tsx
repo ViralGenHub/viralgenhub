@@ -18,7 +18,8 @@ import { createActionQueue, createDedupe } from '../src/lib/actionQueue';
 import { API_URL, APP_REDIRECT, BASE_URL, PATHS, SESSION_LOCK_MS } from '../src/lib/config';
 import { notificationTargetPath, parseDeepLink } from '../src/lib/deeplink';
 import {
-  buildConnectUrl, buildLoginUrl, buildRedeemUrl, CONNECT_HANDOFF_BODY, extractHandoffCode,
+  buildConnectUrl, buildLoginUrl, buildRedeemBody, buildRedeemEndpoint, CONNECT_HANDOFF_BODY, extractHandoffCode,
+  MOBILE_HEADERS, redeemSucceeded, SIGN_IN_FAILED_MESSAGE,
 } from '../src/lib/handoff';
 import { shouldLock } from '../src/lib/lock';
 import { createLoginTracker } from '../src/lib/loginSession';
@@ -27,7 +28,7 @@ import { pushStatusHint, type PushStatus } from '../src/lib/pushStatus';
 import {
   buildComposePath, buildSharePayload, isShareExpired, SHARE_HOLD_MS, type SharePayload,
 } from '../src/lib/share';
-import { isAuthPath, isMobileReturnPath, isSafeRelativePath, tabForPath, TAB_PATHS } from '../src/lib/urls';
+import { isAuthPath, isMobileReturnPath, isSafeExternalPath, tabForPath, TAB_PATHS } from '../src/lib/urls';
 import { canUseBiometrics, unlockWithBiometrics } from '../src/native/biometrics';
 import {
   configureNotifications, getPermissionState, getPushToken, openSystemSettings, requestPermission,
@@ -79,7 +80,7 @@ export default function Main() {
   const pendingPath = useRef<string | null>(null);
   const openPath = useCallback(
     (path: string) => {
-      if (!isSafeRelativePath(path)) return;
+      if (!isSafeExternalPath(path)) return;
       if (webReady && signedIn) {
         setSettingsOpen(false);
         webApi.current?.navigate(path);
@@ -146,7 +147,20 @@ export default function Main() {
           const done = loginTracker.complete(session, result.url);
           if (!done) return; // replaced by a newer login, or no valid code
           whenUnlocked(() => {
-            webApi.current?.navigate(buildRedeemUrl(API_URL, done.code, done.verifier, '/launches'));
+            void (async () => {
+              // runs inside the page so the session cookies land in the WebView
+              const redeemed = await webApi.current?.fetchJson(
+                buildRedeemEndpoint(API_URL),
+                'POST',
+                buildRedeemBody(done.code, done.verifier),
+                MOBILE_HEADERS
+              );
+              if (redeemSucceeded(redeemed)) {
+                webApi.current?.navigate(PATHS.calendar);
+              } else {
+                Alert.alert('Sign in', SIGN_IN_FAILED_MESSAGE);
+              }
+            })();
           });
         } catch {
           if (session !== null) loginTracker.cancel(session);
@@ -487,7 +501,7 @@ export default function Main() {
         <View style={styles.fill}>
           <AppWebView
             ref={webApi}
-            initialPath={PATHS.calendar}
+            initialPath={PATHS.login}
             onBridgeMessage={onBridgeMessage}
             onPathChange={setCurrentPath}
             onReady={() => setWebReady(true)}

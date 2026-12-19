@@ -66,6 +66,15 @@ describe('injected fetch script', () => {
     expect(script).toContain("credentials:'include'");
     expect(() => new Function(script)).not.toThrow();
   });
+  it('carries extra headers and still sets Content-Type for a JSON body', () => {
+    const script = buildNativeFetchScript({
+      id: 'abc-12345678', url: 'https://x.com/api/auth/mobile/redeem', method: 'POST',
+      body: { code: 'c', verifier: 'v' }, headers: { 'x-vgh-mobile': '1' },
+    });
+    expect(script).toContain('"headers":{"x-vgh-mobile":"1"}');
+    expect(script).toContain("headers['Content-Type'] = 'application/json'");
+    expect(() => new Function(script)).not.toThrow();
+  });
 });
 
 describe('normalizeSharedPath', () => {

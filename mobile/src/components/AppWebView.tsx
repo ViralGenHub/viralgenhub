@@ -29,7 +29,12 @@ export type WebApi = {
   reload: () => void;
   goBack: () => boolean;
   /** fetch() run inside the page so the httpOnly auth cookie is used. */
-  fetchJson: (url: string, method: 'GET' | 'POST', body?: unknown) => Promise<NativeResult>;
+  fetchJson: (
+    url: string,
+    method: 'GET' | 'POST',
+    body?: unknown,
+    headers?: Record<string, string>
+  ) => Promise<NativeResult>;
 };
 
 type Props = {
@@ -93,7 +98,7 @@ export const AppWebView = forwardRef<WebApi, Props>(function AppWebView(
         webRef.current?.goBack();
         return true;
       },
-      fetchJson: (url, method, body) =>
+      fetchJson: (url, method, body, headers) =>
         new Promise<NativeResult>((resolve) => {
           const id = randomId();
           const timer = setTimeout(() => {
@@ -101,7 +106,7 @@ export const AppWebView = forwardRef<WebApi, Props>(function AppWebView(
             resolve({ ok: false, status: 0, body: null });
           }, 20000);
           pending.current.set(id, { resolve, timer });
-          webRef.current?.injectJavaScript(buildNativeFetchScript({ id, url, method, body }));
+          webRef.current?.injectJavaScript(buildNativeFetchScript({ id, url, method, body, headers }));
         }),
     }),
     [navigate]
