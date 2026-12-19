@@ -1,10 +1,7 @@
 import { APP_SCHEME } from './config';
-import { isSafeRelativePath, toRelativePath } from './urls';
+import { isSafeRelativePath } from './urls';
 
-export type DeepLink =
-  | { kind: 'auth'; code: string }
-  | { kind: 'return'; path: string }
-  | { kind: 'open'; path: string };
+export type DeepLink = { kind: 'return'; path: string };
 
 const CODE_RE = /^[A-Za-z0-9_-]{8,256}$/;
 
@@ -14,10 +11,10 @@ function queryParam(url: string, name: string): string | null {
   const query = url.slice(queryStart + 1).split('#')[0];
   for (const pair of query.split('&')) {
     const eq = pair.indexOf('=');
-    const key = decodeURIComponent(eq === -1 ? pair : pair.slice(0, eq));
-    if (key !== name) continue;
-    const raw = eq === -1 ? '' : pair.slice(eq + 1);
     try {
+      const key = decodeURIComponent(eq === -1 ? pair : pair.slice(0, eq));
+      if (key !== name) continue;
+      const raw = eq === -1 ? '' : pair.slice(eq + 1);
       return decodeURIComponent(raw.replace(/\+/g, ' '));
     } catch {
       return null;
@@ -26,35 +23,31 @@ function queryParam(url: string, name: string): string | null {
   return null;
 }
 
+function schemeHost(url: string): string | null {
+  const prefix = `${APP_SCHEME}://`;
+  if (!url.toLowerCase().startsWith(prefix)) return null;
+  return url.slice(prefix.length).split(/[/?#]/)[0].toLowerCase();
+}
+
 /**
- * Parse an incoming link.
- *  viralgenhub://auth?code=X          -> sign-in hand-back
+ * Links that reach the app from outside (Linking events, cold-start URL).
  *  viralgenhub://return?path=/launches -> return from a channel connection
- *  https://<base host>/<path>          -> open that path in the WebView
+ * Everything else, including viralgenhub://auth, is ignored: sign-in codes are taken only from the
+ * result of the auth session the app itself opened (see parseAuthResult).
  */
-export function parseDeepLink(url: string | null | undefined, baseUrl: string): DeepLink | null {
+export function parseDeepLink(url: string | null | undefined): DeepLink | null {
   if (!url || typeof url !== 'string') return null;
+  if (schemeHost(url) !== 'return') return null;
+  const path = queryParam(url, 'path');
+  return { kind: 'return', path: isSafeRelativePath(path) ? path : '/launches' };
+}
 
-  const schemePrefix = `${APP_SCHEME}://`;
-  if (url.toLowerCase().startsWith(schemePrefix)) {
-    const rest = url.slice(schemePrefix.length);
-    const host = rest.split(/[/?#]/)[0].toLowerCase();
-    if (host === 'auth') {
-      const code = queryParam(url, 'code');
-      return code && CODE_RE.test(code) ? { kind: 'auth', code } : null;
-    }
-    if (host === 'return') {
-      const path = queryParam(url, 'path');
-      return { kind: 'return', path: isSafeRelativePath(path) ? path : '/launches' };
-    }
-    return null;
-  }
-
-  const relative = toRelativePath(url, baseUrl);
-  if (relative && isSafeRelativePath(relative)) {
-    return { kind: 'open', path: relative };
-  }
-  return null;
+/** The sign-in code from the auth session result `viralgenhub://auth?code=X`, or null. */
+export function parseAuthResult(url: string | null | undefined): string | null {
+  if (!url || typeof url !== 'string') return null;
+  if (schemeHost(url) !== 'auth') return null;
+  const code = queryParam(url, 'code');
+  return code && CODE_RE.test(code) ? code : null;
 }
 
 /** data.url from a notification: relative paths only. */

@@ -34,6 +34,11 @@ export function isInternalUrl(url: string, baseUrl: string): boolean {
   return host === baseHost;
 }
 
+/** True when a bridge message comes from a page on the base host over https. */
+export function isTrustedOrigin(url: unknown, baseUrl: string): boolean {
+  return typeof url === 'string' && /^https:\/\//i.test(url) && isInternalUrl(url, baseUrl);
+}
+
 /** Turn a safe relative path into an absolute URL on the base. Null when unsafe. */
 export function toAbsoluteUrl(path: string, baseUrl: string): string | null {
   if (!isSafeRelativePath(path)) return null;

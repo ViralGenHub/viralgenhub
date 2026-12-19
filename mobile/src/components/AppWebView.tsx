@@ -11,7 +11,7 @@ import type {
 import { parseBridgeMessage, type BridgeMessage } from '../lib/bridge';
 import { BASE_URL } from '../lib/config';
 import { buildNativeFetchScript, buildNavigateScript, REPORT_LOCATION_SCRIPT } from '../lib/injected';
-import { isInternalUrl, isSafeRelativePath, toAbsoluteUrl, toRelativePath } from '../lib/urls';
+import { isInternalUrl, isSafeRelativePath, isTrustedOrigin, toAbsoluteUrl, toRelativePath } from '../lib/urls';
 import { usePalette } from '../theme';
 import { OfflineScreen } from './OfflineScreen';
 
@@ -36,7 +36,6 @@ type Props = {
   initialPath: string;
   onBridgeMessage: (message: BridgeMessage) => void;
   onPathChange: (path: string) => void;
-  onDeepLink: (url: string) => void;
   onReady: () => void;
 };
 
@@ -46,7 +45,7 @@ const appVersion = Application.nativeApplicationVersion ?? '1.0.0';
 export const USER_AGENT_SUFFIX = `ViralGenHubApp/${appVersion} (${Platform.OS === 'ios' ? 'ios' : 'android'})`;
 
 export const AppWebView = forwardRef<WebApi, Props>(function AppWebView(
-  { initialPath, onBridgeMessage, onPathChange, onDeepLink, onReady },
+  { initialPath, onBridgeMessage, onPathChange, onReady },
   ref
 ) {
   const palette = usePalette();
@@ -127,22 +126,25 @@ export const AppWebView = forwardRef<WebApi, Props>(function AppWebView(
   const handleRequest = useCallback(
     (request: ShouldStartLoadRequest): boolean => {
       const { url } = request;
+      // Top-frame check first. isTopFrame is only reported on iOS; Android reports top-level loads only.
+      const topFrame = request.isTopFrame !== false;
       if (url === 'about:blank' || url.startsWith('blob:') || url.startsWith('data:')) return true;
-      if (url.toLowerCase().startsWith('viralgenhub://')) {
-        onDeepLink(url);
-        return false;
+      if (!topFrame) {
+        // iframes (embedded players, payment frames) may load web pages, nothing else
+        return /^https?:\/\//i.test(url);
       }
       if (isInternalUrl(url, BASE_URL)) return true;
-      // iframes (embedded players, payment frames) are not top level navigation
-      if (request.isTopFrame === false) return true;
+      // A custom-scheme navigation (viralgenhub://...) from the page is never a deep link: it is dropped.
       openExternal(url);
       return false;
     },
-    [onDeepLink, openExternal]
+    [openExternal]
   );
 
   const handleMessage = useCallback(
     (event: WebViewMessageEvent) => {
+      // Only pages on the base host (https) may talk to the app.
+      if (!isTrustedOrigin(event.nativeEvent.url, BASE_URL)) return;
       const message = parseBridgeMessage(event.nativeEvent.data);
       if (!message) return;
       if (message.type === 'native-result') {
@@ -199,7 +201,8 @@ export const AppWebView = forwardRef<WebApi, Props>(function AppWebView(
       ref={webRef}
       source={{ uri: initialUri }}
       style={[styles.web, { backgroundColor: palette.background }]}
-      originWhitelist={['https://*', 'http://*', 'viralgenhub://*']}
+      // every URL goes through handleRequest; the library would otherwise hand non-listed schemes to Linking
+      originWhitelist={['*']}
       applicationNameForUserAgent={USER_AGENT_SUFFIX}
       sharedCookiesEnabled
       thirdPartyCookiesEnabled

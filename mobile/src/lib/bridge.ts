@@ -1,12 +1,12 @@
+import { isConnectPath, LOGIN_PROVIDERS, type LoginProvider } from './handoff';
 import { isSafeRelativePath } from './urls';
 
 export type BridgeMessage =
-  | { type: 'oauth-login'; provider: string }
+  | { type: 'oauth-login'; provider: LoginProvider }
   | { type: 'connect-channel'; path: string }
   | { type: 'location'; path: string }
   | { type: 'native-result'; id: string; ok: boolean; status: number; body: unknown };
 
-const PROVIDER_RE = /^[a-z0-9_-]{1,40}$/i;
 const ID_RE = /^[a-z0-9-]{8,64}$/i;
 
 /**
@@ -26,12 +26,12 @@ export function parseBridgeMessage(raw: unknown): BridgeMessage | null {
 
   switch (msg.type) {
     case 'oauth-login': {
-      const provider = typeof msg.provider === 'string' ? msg.provider : '';
-      if (!PROVIDER_RE.test(provider)) return null;
-      return { type: 'oauth-login', provider: provider.toLowerCase() };
+      const provider = typeof msg.provider === 'string' ? msg.provider.toUpperCase() : '';
+      if (!(LOGIN_PROVIDERS as readonly string[]).includes(provider)) return null;
+      return { type: 'oauth-login', provider: provider as LoginProvider };
     }
     case 'connect-channel': {
-      if (!isSafeRelativePath(msg.path)) return null;
+      if (!isConnectPath(msg.path)) return null;
       return { type: 'connect-channel', path: msg.path };
     }
     case 'location': {

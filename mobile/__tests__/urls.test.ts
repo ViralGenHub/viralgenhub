@@ -1,5 +1,5 @@
 import {
-  isInternalUrl, isSafeRelativePath, tabForPath, toAbsoluteUrl, toRelativePath, isAuthPath,
+  isInternalUrl, isSafeRelativePath, isTrustedOrigin, tabForPath, toAbsoluteUrl, toRelativePath, isAuthPath,
 } from '../src/lib/urls';
 
 const BASE = 'https://app.viralgenhub.com';
@@ -47,5 +47,22 @@ describe('path helpers', () => {
     expect(isAuthPath('/auth?mobile=login')).toBe(true);
     expect(isAuthPath('/authors')).toBe(false);
     expect(isAuthPath('/launches')).toBe(false);
+  });
+});
+
+describe('isTrustedOrigin (bridge message origin)', () => {
+  it('accepts https pages on the base host only', () => {
+    expect(isTrustedOrigin('https://app.viralgenhub.com/launches', BASE)).toBe(true);
+    expect(isTrustedOrigin('https://app.viralgenhub.com', BASE)).toBe(true);
+  });
+  it('drops everything else', () => {
+    expect(isTrustedOrigin('http://app.viralgenhub.com/launches', BASE)).toBe(false);
+    expect(isTrustedOrigin('https://accounts.google.com/x', BASE)).toBe(false);
+    expect(isTrustedOrigin('https://app.viralgenhub.com.evil.com/', BASE)).toBe(false);
+    expect(isTrustedOrigin('https://app.viralgenhub.com@evil.com/', BASE)).toBe(false);
+    expect(isTrustedOrigin('about:blank', BASE)).toBe(false);
+    expect(isTrustedOrigin('viralgenhub://auth', BASE)).toBe(false);
+    expect(isTrustedOrigin(undefined, BASE)).toBe(false);
+    expect(isTrustedOrigin('', BASE)).toBe(false);
   });
 });

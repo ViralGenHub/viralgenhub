@@ -35,12 +35,37 @@ export function buildShareText(intent: ShareIntentLike): string {
 
 const SUPPORTED_MIME = /^(image|video)\//i;
 
+/**
+ * expo-share-intent reports `path` as `file:///...` (Android: it prefixes the resolved file path; iOS: usually
+ * the share extension's file URL), `content://...` (Android, when no file path could be resolved) or, on iOS,
+ * sometimes a bare absolute path (`/var/mobile/Media/...`, `/private/var/mobile/...`). React Native's FormData
+ * needs a URI, so bare absolute paths get `file://` (and are percent-encoded, being unencoded). Anything else
+ * is dropped.
+ */
+export function normalizeSharedPath(path: unknown): string | null {
+  if (typeof path !== 'string') return null;
+  const value = path.trim();
+  if (/^(file|content):\/\/./i.test(value)) return value;
+  if (value.startsWith('/') && !value.startsWith('//')) return `file://${encodeURI(value)}`;
+  return null;
+}
+
+/** A share that waited for sign-in longer than this is dropped. */
+export const SHARE_HOLD_MS = 10 * 60 * 1000;
+
+export function isShareExpired(heldAt: number, now: number, ttlMs: number = SHARE_HOLD_MS): boolean {
+  return now - heldAt >= ttlMs;
+}
+
 export function buildSharePayload(intent: ShareIntentLike | null | undefined): SharePayload | null {
   if (!intent) return null;
   const text = buildShareText(intent);
-  const files = (intent.files ?? []).filter(
-    (file) => file && typeof file.path === 'string' && SUPPORTED_MIME.test(file.mimeType ?? '')
-  );
+  const files: SharedFile[] = [];
+  for (const file of intent.files ?? []) {
+    if (!file || !SUPPORTED_MIME.test(file.mimeType ?? '')) continue;
+    const path = normalizeSharedPath(file.path);
+    if (path) files.push({ ...file, path });
+  }
   if (!text && files.length === 0) return null;
   return { text, files };
 }
