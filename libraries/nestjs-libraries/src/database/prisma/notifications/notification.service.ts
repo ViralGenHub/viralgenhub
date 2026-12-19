@@ -4,6 +4,7 @@ import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import { TemporalService } from 'nestjs-temporal-core';
 import { TypedSearchAttributes } from '@temporalio/common';
+import { MobilePushService, classifyNotification, PushKind } from '@gitroom/nestjs-libraries/database/prisma/mobile/mobile.push.service';
 import { organizationId } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
 
 export type NotificationType = 'success' | 'fail' | 'info';
@@ -14,7 +15,8 @@ export class NotificationService {
     private _notificationRepository: NotificationsRepository,
     private _emailService: EmailService,
     private _organizationRepository: OrganizationRepository,
-    private _temporalService: TemporalService
+    private _temporalService: TemporalService,
+    private _mobilePush: MobilePushService
   ) {}
 
   getMainPageCount(organizationId: string, userId: string) {
@@ -44,9 +46,15 @@ export class NotificationService {
     message: string,
     sendEmail = false,
     digest = false,
-    type: NotificationType = 'success'
+    type: NotificationType = 'success',
+    push?: { kind: PushKind; url?: string }
   ) {
     await this._notificationRepository.createNotification(orgId, message);
+    // native app push (no-op unless MOBILE_PUSH_ENABLED=true; never throws)
+    const kind = push?.kind ?? classifyNotification(subject, message);
+    if (kind) {
+      await this._mobilePush.notifyOrganization(orgId, kind, push?.url);
+    }
     if (!sendEmail) {
       return;
     }

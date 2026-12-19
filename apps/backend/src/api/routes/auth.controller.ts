@@ -39,6 +39,12 @@ import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
 import { Provider } from '@prisma/client';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 import * as Sentry from '@sentry/nestjs';
+import { MobileService } from '@gitroom/nestjs-libraries/database/prisma/mobile/mobile.service';
+import {
+  MOBILE_MARKER_COOKIE,
+  parseMobileMarker,
+  safeNextPath,
+} from '@gitroom/helpers/utils/mobile.app';
 import { FarcasterProvider } from '@gitroom/nestjs-libraries/integrations/social/farcaster.provider';
 
 @ApiTags('Auth')
@@ -46,7 +52,8 @@ import { FarcasterProvider } from '@gitroom/nestjs-libraries/integrations/social
 export class AuthController {
   constructor(
     private _authService: AuthService,
-    private _emailService: EmailService
+    private _emailService: EmailService,
+    private _mobileService: MobileService
   ) {}
 
   // what the sign-in logic needs to know about the request
@@ -242,6 +249,58 @@ export class AuthController {
     return {
       reset: !!reset,
     };
+  }
+
+  // Native app hand-off, public (no session yet): trades a one-time code for a
+  // normal login session, then goes to `next` (a relative path only).
+  // Any problem sends the person to the sign-in page, never an error page.
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 30, ttl: 900000 } })
+  @Get('/mobile/redeem')
+  async mobileRedeem(
+    @Req() req: Request,
+    @Query('code') code: string,
+    @Query('next') next: string,
+    @Query('mobile') mobile: string,
+    @Res({ passthrough: false }) response: Response,
+    @ClientIp() ip: string,
+    @UserAgent() userAgent: string
+  ) {
+    const front = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
+    const fail = () => {
+      response.setHeader('Cache-Control', 'no-store');
+      return response.redirect(302, `${front}/auth?error=handoff`);
+    };
+    try {
+      const userId = await this._mobileService.redeemHandoff(code);
+      if (!userId) {
+        return fail();
+      }
+      const session = await this._authService.startMobileSession(
+        userId,
+        this.meta(req, ip, userAgent)
+      );
+      if (!session?.jwt) {
+        return fail();
+      }
+      this.finish(response, session as LoginOutcome);
+
+      // the connect flow runs in the phone's browser: remember that, so the
+      // web app sends it to /mobile/return when the channel is connected
+      if (parseMobileMarker(mobile) === 'connect') {
+        response.cookie(MOBILE_MARKER_COOKIE, 'connect', {
+          domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+          ...(!process.env.NOT_SECURED ? { secure: true, sameSite: 'lax' } : {}),
+          // readable by the web app on purpose; holds no secret
+          httpOnly: false,
+          expires: new Date(Date.now() + 1000 * 60 * 30),
+        });
+      }
+      response.setHeader('Cache-Control', 'no-store');
+      return response.redirect(302, `${front}${safeNextPath(next)}`);
+    } catch (e) {
+      return fail();
+    }
   }
 
   @Get('/oauth-mobile-callback')

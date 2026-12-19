@@ -9,6 +9,7 @@ import {
   Query,
   Req,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import { engineUiForSelf } from '@gitroom/nestjs-libraries/services/engine.features';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
@@ -42,6 +43,13 @@ import { ClientIp } from '@gitroom/nestjs-libraries/user/client.ip';
 import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
+import { MobileService } from '@gitroom/nestjs-libraries/database/prisma/mobile/mobile.service';
+import {
+  RemoveUserDeviceDto,
+  UserDeviceDto,
+} from '@gitroom/nestjs-libraries/dtos/users/user.device.dto';
+import { Throttle } from '@nestjs/throttler';
+import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { EngineFeatures } from '@gitroom/nestjs-libraries/services/engine.features';
 import {
@@ -62,8 +70,35 @@ export class UsersController {
     private _userService: UsersService,
     private _trackService: TrackService,
     private _overviewService: OverviewService,
-    private _securityService: SecurityService
+    private _securityService: SecurityService,
+    private _mobileService: MobileService
   ) {}
+
+  // ---- native app ---------------------------------------------------------------
+  @Post('/devices')
+  registerDevice(@GetUserFromRequest() user: User, @Body() body: UserDeviceDto) {
+    return this._mobileService.registerDevice(user.id, body);
+  }
+
+  @Post('/devices/remove')
+  removeDevice(
+    @GetUserFromRequest() user: User,
+    @Body() body: RemoveUserDeviceDto
+  ) {
+    return this._mobileService.removeDevice(user.id, body.token);
+  }
+
+  // one-time code (60 s, single use) that signs the same user in elsewhere
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 30, ttl: 3600000 } })
+  @Post('/mobile/handoff')
+  mobileHandoff(@GetUserFromRequest() user: User, @Req() req: Request) {
+    // a staff member viewing as someone else never mints a real session for them
+    if (req.cookies?.impersonate || req.headers?.impersonate) {
+      throw new HttpForbiddenException();
+    }
+    return this._mobileService.createHandoff(user.id);
+  }
 
   @Get('/chatbase-token')
   async getChatbaseToken(

@@ -72,6 +72,9 @@ import { EarlyAccessService } from '@gitroom/nestjs-libraries/database/prisma/ea
 import { OutcomesRepository } from '@gitroom/nestjs-libraries/database/prisma/outcomes/outcomes.repository';
 import { OutcomesService } from '@gitroom/nestjs-libraries/database/prisma/outcomes/outcomes.service';
 import { SecurityRepository } from '@gitroom/nestjs-libraries/database/prisma/security/security.repository';
+import { MobileRepository } from '@gitroom/nestjs-libraries/database/prisma/mobile/mobile.repository';
+import { MobileService } from '@gitroom/nestjs-libraries/database/prisma/mobile/mobile.service';
+import { MobilePushService } from '@gitroom/nestjs-libraries/database/prisma/mobile/mobile.push.service';
 import { SecurityService } from '@gitroom/nestjs-libraries/database/prisma/security/security.service';
 import { FollowupsService } from '@gitroom/nestjs-libraries/database/prisma/outcomes/followups.service';
 
@@ -86,6 +89,9 @@ import { FollowupsService } from '@gitroom/nestjs-libraries/database/prisma/outc
     UsersService,
     UsersRepository,
     SecurityService,
+    MobileRepository,
+    MobileService,
+    MobilePushService,
     SecurityRepository,
     OrganizationService,
     OrganizationRepository,

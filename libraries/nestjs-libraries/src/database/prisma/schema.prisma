@@ -142,6 +142,8 @@ model User {
   twoFactorLockedUntil    DateTime?
   passkeys                UserPasskey[]
   sessions                UserSession[]
+  devices                 UserDevice[]
+  mobileHandoffs          MobileHandoff[]
   webauthnChallenges      WebAuthnChallenge[]
   comments              Comments[]
   items                 ItemUser[]
@@ -2173,4 +2175,34 @@ model Hook {
 
   @@unique([organizationId, externalId])
   @@index([organizationId, category])
+}
+
+// Native app: a phone that gets push notifications (Expo push token).
+model UserDevice {
+  id         String   @id @default(uuid())
+  userId     String
+  token      String   @unique
+  platform   String
+  deviceName String?
+  appVersion String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  lastSeenAt DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, lastSeenAt])
+}
+
+// Native app: one-time code that moves a signed-in session between the phone's
+// browser and the app. Only the sha256 of the code is stored.
+model MobileHandoff {
+  id        String    @id @default(uuid())
+  userId    String
+  codeHash  String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
 }
