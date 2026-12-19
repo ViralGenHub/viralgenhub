@@ -233,7 +233,11 @@ export const AppWebView = forwardRef<WebApi, Props>(function AppWebView(
       onLoadStart={() => setLoading(true)}
       onLoadProgress={handleLoadProgress}
       onLoadEnd={handleLoadEnd}
-      onError={() => setFailed(true)}
+      onError={(event) => {
+        // logged so a failed load can be diagnosed from the device log
+        console.warn('webview load failed', event.nativeEvent.code, event.nativeEvent.description, event.nativeEvent.url);
+        setFailed(true);
+      }}
       onHttpError={(event) => {
         // a 5xx on the page itself is shown as the offline screen, other codes are the site's own pages
         if (event.nativeEvent.statusCode >= 500 && isInternalUrl(event.nativeEvent.url, BASE_URL)) {
