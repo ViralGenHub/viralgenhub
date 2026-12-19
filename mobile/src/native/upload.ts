@@ -1,4 +1,7 @@
-import { API_URL } from '../lib/config';
+import { API_URL, QA_BASIC_AUTH } from '../lib/config';
+
+const qaHeader = (): Record<string, string> =>
+  QA_BASIC_AUTH ? { Authorization: `Basic ${btoa(`${QA_BASIC_AUTH.username}:${QA_BASIC_AUTH.password}`)}` } : {};
 import { extractMediaId, humanUploadError, type SharedFile } from '../lib/share';
 import { readSessionHeaders } from './cookies';
 
@@ -25,7 +28,7 @@ export async function uploadSharedFile(file: SharedFile): Promise<string> {
   try {
     response = await fetch(`${API_URL}/media/upload-simple`, {
       method: 'POST',
-      headers: { ...session },
+      headers: { ...session, ...qaHeader() },
       body: form,
     });
   } catch (error) {

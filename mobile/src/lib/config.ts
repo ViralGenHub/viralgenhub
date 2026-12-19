@@ -13,6 +13,13 @@ export const API_URL: string = trimSlash(
   process.env.EXPO_PUBLIC_API_URL || `${BASE_URL}/api`
 );
 
+// QA builds only: the staging site sits behind HTTP basic auth. Set EXPO_PUBLIC_QA_BASIC_AUTH="user:password" in the
+// shell for a local test build. Never set it for a store build (EXPO_PUBLIC_* values are readable in the app bundle).
+const qaAuth = process.env.EXPO_PUBLIC_QA_BASIC_AUTH || '';
+const qaSplit = qaAuth.indexOf(':');
+export const QA_BASIC_AUTH: { username: string; password: string } | undefined =
+  qaSplit > 0 ? { username: qaAuth.slice(0, qaSplit), password: qaAuth.slice(qaSplit + 1) } : undefined;
+
 export const APP_SCHEME = 'viralgenhub';
 export const APP_REDIRECT = `${APP_SCHEME}://`;
 

@@ -9,7 +9,7 @@ import type {
   ShouldStartLoadRequest, WebViewNavigation,
 } from 'react-native-webview/lib/WebViewTypes';
 import { parseBridgeMessage, type BridgeMessage } from '../lib/bridge';
-import { BASE_URL } from '../lib/config';
+import { BASE_URL, QA_BASIC_AUTH } from '../lib/config';
 import { buildNativeFetchScript, buildNavigateScript, REPORT_LOCATION_SCRIPT } from '../lib/injected';
 import { isInternalUrl, isSafeRelativePath, isTrustedOrigin, toAbsoluteUrl, toRelativePath } from '../lib/urls';
 import { usePalette } from '../theme';
@@ -199,6 +199,7 @@ export const AppWebView = forwardRef<WebApi, Props>(function AppWebView(
   const webView = (
     <WebView
       ref={webRef}
+      basicAuthCredential={QA_BASIC_AUTH}
       source={{ uri: initialUri }}
       style={[styles.web, { backgroundColor: palette.background }]}
       // every URL goes through handleRequest; the library would otherwise hand non-listed schemes to Linking
