@@ -22,7 +22,7 @@ import { isStorySettings } from '@gitroom/nestjs-libraries/database/prisma/outco
 
 // Automatic replies. Two switches, both off by default: the server-wide
 // COMMENT_AUTO_ENABLED=true and the opt-in of each channel. Only simple
-// questions our post text answers, and thanks.
+// questions our post text answers, and thanks. Saved brand facts are not used.
 export const autoAllowedOnServer = () => process.env.COMMENT_AUTO_ENABLED === 'true';
 
 // each read of a YouTube post costs shared quota, so only recent posts
@@ -330,7 +330,12 @@ export class CommentAutoService {
       await this._commentsService.platformTrouble(integration, safeMessage((e as Error).message));
       return 'stop';
     }
-    if (draft.reason === 'limit' || draft.reason === 'ai_off' || draft.reason === 'ai_error') {
+    // failed twice and now marked: go on to the next one
+    if (draft.givenUp) {
+      return 'skip';
+    }
+    // not marked as checked: these comments are looked at again later
+    if (['limit', 'budget', 'ai_off', 'ai_error'].includes(draft.reason || '')) {
       return 'stop';
     }
     if (draft.truncated) {

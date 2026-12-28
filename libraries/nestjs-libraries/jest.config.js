@@ -35,6 +35,7 @@ module.exports = {
     '<rootDir>/apps/backend/src/api/routes/admin.insights.controller.spec.ts',
     '<rootDir>/apps/backend/src/api/routes/results.controller.spec.ts',
     '<rootDir>/apps/backend/src/api/routes/comments.controller.spec.ts',
+    '<rootDir>/apps/backend/src/api/routes/brand.voice.controller.spec.ts',
     '<rootDir>/apps/backend/src/api/routes/page.tidy.controller.spec.ts',
     '<rootDir>/apps/backend/src/public-api/routes/v1/*.spec.ts',
     '<rootDir>/apps/backend/src/services/auth/permissions/*.spec.ts',

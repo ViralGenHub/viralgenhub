@@ -10,8 +10,9 @@ jest.mock('@gitroom/nestjs-libraries/ai/ai.config', () => ({
 
 import { CommentsService } from './comments.service';
 import { CommentSuggestService, usageMonth } from './comment.suggest.service';
+import { AiBudgetError } from '../ai-spend/ai.spend.service';
 import { fakeFetch } from './comments.test.fakes';
-import { ago, comment, fbComment, world } from './comments.spec.setup';
+import { ago, comment, fakeModel, fbComment, world } from './comments.spec.setup';
 
 const answer = (over: object = {}) => ({
   category: 'question',
@@ -26,8 +27,8 @@ const answer = (over: object = {}) => ({
 const make = (text = 'How many moons?', hoursAgo = 1, model: any = answer(), extra: any[] = []) => {
   const w = world();
   const service = new CommentsService(w.repository, w.integrationService, w.refresh);
-  const modelMock = { suggest: jest.fn().mockResolvedValue(model) };
-  const suggest = new CommentSuggestService(service, w.repository, modelMock as any);
+  const modelMock = fakeModel(model);
+  const suggest = new CommentSuggestService(service, w.repository, modelMock as any, w.brandService);
   const at = ago(hoursAgo);
   w.items.rows.push(comment({ text, commentedAt: at, createdAt: at, category: 'other' }));
   const f = fakeFetch([
@@ -56,8 +57,8 @@ describe('suggested replies', () => {
     const { suggest, model, fetch, usage } = make();
     const out = await suggest.suggest('o1', 'k1', 5000);
     expect(out).toMatchObject({ suggestion: 'All 292 known ones, as the post says.', reason: null });
-    expect(model.suggest.mock.calls[0][0].post).toBe('Saturn has 292 known moons.');
-    expect(model.suggest.mock.calls[0][0].thread).toEqual([{ from: 'viewer', text: 'How many moons?', target: true }]);
+    expect(model.draft.mock.calls[0][0].post).toBe('Saturn has 292 known moons.');
+    expect(model.draft.mock.calls[0][0].thread).toEqual([{ from: 'viewer', text: 'How many moons?', target: true }]);
     expect(fetch.calls.every((c) => c.method === 'GET')).toBe(true);
     expect(usage.rows[0].used).toBe(1);
   });
@@ -67,7 +68,8 @@ describe('suggested replies', () => {
       fbComment('r1', 'done', { from: { id: 'page-o1' }, parent: { id: 'c1' }, created_time: new Date().toISOString() }),
     ]);
     expect((await suggest.suggest('o1', 'k1', 5000)).reason).toBe('already_answered');
-    expect(model.suggest).not.toHaveBeenCalled();
+    expect(model.sort).not.toHaveBeenCalled();
+    expect(model.draft).not.toHaveBeenCalled();
   });
 
   it('suggests nothing when a viewer answered well', async () => {
@@ -80,7 +82,7 @@ describe('suggested replies', () => {
     const out = await early.suggest.suggest('o1', 'k1', 5000);
     expect(out.reason).toBe('wait');
     expect(out.readyAt!.getTime()).toBeGreaterThan(Date.now());
-    expect(early.model.suggest).not.toHaveBeenCalled();
+    expect(early.model.sort).not.toHaveBeenCalled();
     const later = make('This is wrong', 5, answer({ category: 'criticism', reply: 'Fair point, thanks for saying.' }));
     expect((await later.suggest.suggest('o1', 'k1', 5000)).suggestion).toBe('Fair point, thanks for saying.');
     expect(later.fetch.calls).toHaveLength(1);
@@ -110,11 +112,11 @@ describe('suggested replies', () => {
     const full = make();
     full.usage.rows.push({ organizationId: 'o1', month: usageMonth(), used: 2 });
     expect((await full.suggest.suggest('o1', 'k1', 2)).reason).toBe('limit');
-    expect(full.model.suggest).not.toHaveBeenCalled();
+    expect(full.model.sort).not.toHaveBeenCalled();
     const none = make();
     expect((await none.suggest.suggest('o1', 'k1', 0)).reason).toBe('limit');
     const broken = make();
-    broken.model.suggest.mockRejectedValue(new Error('down'));
+    broken.model.draft.mockRejectedValue(new Error('down'));
     expect((await broken.suggest.suggest('o1', 'k1', 5)).reason).toBe('ai_error');
     expect(broken.usage.rows[0].used).toBe(0);
   });
@@ -122,7 +124,98 @@ describe('suggested replies', () => {
   it('cannot draft for another workspace', async () => {
     const { suggest, model, fetch } = make();
     await expect(suggest.suggest('o2', 'k1', 5000)).rejects.toMatchObject({ status: 404 });
-    expect(model.suggest).not.toHaveBeenCalled();
+    expect(model.sort).not.toHaveBeenCalled();
+    expect(model.draft).not.toHaveBeenCalled();
     expect(fetch.calls).toHaveLength(0);
+  });
+
+  it.each([
+    ['a sensitive comment', 'Praise God', {}],
+    ['a comment sorting calls sensitive', 'How many moons?', { category: 'sensitive' }],
+    ['a comment sorting calls spam', 'How many moons?', { category: 'spam' }],
+    ['early criticism only the model saw', 'Hmm, moons?', { category: 'criticism' }],
+    ['a comment a viewer answered', 'How many moons?', { answered_by_other_viewer: true }],
+    ['a comment needing no answer', 'How many moons?', { needs_answer: false }],
+  ])('never drafts for %s', async (_name, text, over) => {
+    const { suggest, model } = make(text, 1, answer(over));
+    expect((await suggest.suggest('o1', 'k1', 5000)).suggestion).toBeNull();
+    expect(model.sort).toHaveBeenCalledTimes(1);
+    expect(model.draft).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['sensitive', 'question', 'sensitive'],
+    ['question', 'spam', 'spam'],
+    ['question', 'other', 'other'],
+    ['other', 'thanks', 'other'],
+  ])('keeps the stricter verdict: sorted %s, drafted %s', async (first, second, expected) => {
+    const { suggest } = make('How many moons?', 1, answer({ category: first, draft_category: second }));
+    expect((await suggest.suggest('o1', 'k1', 5000)).category).toBe(expected);
+  });
+
+  it('tells the model the plan from the stored subscription', async () => {
+    const { suggest, model } = make();
+    await suggest.suggest('o1', 'k1', 5000);
+    expect(model.sort.mock.calls[0][1]).toEqual({ organizationId: 'o1', inHouse: true });
+    const other = make();
+    other.organizations.rows[0].subscription.subscriptionTier = 'PRO';
+    await other.suggest.suggest('o1', 'k1', 5000);
+    expect(other.model.draft.mock.calls[0][1]).toEqual({ organizationId: 'o1', inHouse: false });
+  });
+
+  it('says the budget is used up, keeps the allowance, and replying still works', async () => {
+    const { suggest, model, usage } = make();
+    model.sort.mockRejectedValue(new AiBudgetError());
+    expect(await suggest.suggest('o1', 'k1', 5000)).toMatchObject({ suggestion: null, reason: 'budget' });
+    expect(usage.rows[0].used).toBe(0);
+    expect(model.draft).not.toHaveBeenCalled();
+  });
+
+  it("drafts with this workspace's facts and no other's", async () => {
+    const { suggest, model, brandService } = make('How many rings?', 1, answer({ reply: 'There are 7 main ones.' }));
+    await brandService.save('o2', 'u', { facts: ['Secret of the other workspace.'] });
+    await brandService.save('o1', 'u', { facts: ['Saturn has 7 main rings.'] });
+    expect((await suggest.suggest('o1', 'k1', 5000)).suggestion).toBe('There are 7 main ones.');
+    const sent = JSON.stringify(model.draft.mock.calls[0][0]);
+    expect(sent).toContain('Saturn has 7 main rings.');
+    expect(sent).not.toContain('Secret');
+  });
+
+  it('sends no brand when none is saved', async () => {
+    const { suggest, model, brandService } = make('How many rings?', 1, answer({ reply: 'There are 7 main ones.' }));
+    await brandService.save('o2', 'u', { facts: ['Saturn has 7 main rings.'] });
+    expect((await suggest.suggest('o1', 'k1', 5000)).reason).toBe('rejected');
+    expect(model.draft.mock.calls[0][0].brand).toBeNull();
+  });
+
+  it('gives the facts to the drafter only for an English comment', async () => {
+    const { suggest, model, brandService } = make('Como?', 1, answer({ language: 'es' }));
+    await brandService.save('o1', 'u', { facts: ['Saturn has 7 main rings.'] });
+    await suggest.suggest('o1', 'k1', 5000);
+    expect(model.draft.mock.calls[0][0].brand).toBeNull();
+  });
+
+  it.each(['brand', 'plan'])('gives the allowance back when reading the %s fails', async (what) => {
+    const { suggest, brandService, repository, usage, model, items } = make();
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    if (what === 'brand') {
+      jest.spyOn(brandService, 'forPrompt').mockRejectedValue(new Error('db'));
+    } else {
+      jest.spyOn(repository, 'organizationPlan').mockRejectedValue(new Error('db'));
+    }
+    expect((await suggest.suggest('o1', 'k1', 5000)).reason).toBe('ai_error');
+    expect(usage.rows[0].used).toBe(0);
+    expect(model.sort).not.toHaveBeenCalled();
+    expect(items.rows[0].aiFailures).toBeFalsy();
+    jest.restoreAllMocks();
+  });
+
+  it('counts only the suggestions that came out', async () => {
+    const good = make();
+    await good.suggest.suggest('o1', 'k1', 5000);
+    expect(await good.suggest.deliveredThisMonth('o1')).toBe(1);
+    const none = make('How many moons?', 1, answer({ needs_answer: false }));
+    await none.suggest.suggest('o1', 'k1', 5000);
+    expect(await none.suggest.deliveredThisMonth('o1')).toBe(0);
   });
 });

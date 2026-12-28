@@ -49,3 +49,36 @@ describe('model answers are checked', () => {
     expect(() => suggestionSchema.parse({ category: 'run_tool', reply: 'x' })).toThrow();
   });
 });
+
+describe('what may back a reply', () => {
+  const none: string[] = [];
+  const cases: [string, string, string[]][] = [
+    ['We ship to Ghana.', 'Order today.', ['We do not ship to Ghana.']],
+    ['We ship to Ghana.', 'We do not ship to Ghana.', none],
+    ['There are 7 moons.', 'Saturn has 292 moons.', ['Saturn has 7 rings.']],
+  ];
+
+  it.each(cases)('rejects %j automatically and on approval', (reply, post, facts) => {
+    const context = { known: post, post, facts, recentReplies: none };
+    expect(replyProblems(reply, { ...context, postOnly: post }).length).toBeGreaterThan(0);
+    if (facts.length) {
+      expect(replyProblems(reply, context)).toContain('is not backed by the post or any single fact');
+    }
+  });
+
+  const post = 'Saturn has 292 moons.';
+  const facts = ['We do not ship to Ghana.', 'Saturn has 7 rings.'];
+  const context = { known: post, post, facts, recentReplies: none };
+
+  it('accepts what one fact or the post says, "not" included', () => {
+    for (const reply of ['We do not ship to Ghana.', 'Saturn has 7 rings.', 'Saturn has 292 moons.']) {
+      expect(replyProblems(reply, context)).toEqual([]);
+    }
+  });
+
+  it('takes nothing from facts in automatic mode', () => {
+    expect(replyProblems('Saturn has 7 rings.', { ...context, postOnly: post }).length).toBeGreaterThan(0);
+    expect(replyProblems('Saturn has 292 moons.', { ...context, postOnly: post })).toEqual([]);
+  });
+});
+

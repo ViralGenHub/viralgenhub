@@ -35,6 +35,7 @@ export const UserContext = createContext<
       engineUi?: {
         comments?: boolean;
         suggestions?: boolean;
+        commentSpend?: boolean;
         commentAuto?: boolean;
         audienceFit?: boolean;
         pageTidy?: boolean;

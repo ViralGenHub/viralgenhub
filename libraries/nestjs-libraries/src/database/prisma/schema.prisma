@@ -2198,6 +2198,8 @@ model CommentItem {
   suggestion     String?
   suggestionNote String?
   autoCheckedAt  DateTime?
+  // model calls that failed on this comment
+  aiFailures     Int       @default(0)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -2233,8 +2235,46 @@ model CommentUsage {
   organizationId String
   month          String
   used           Int    @default(0)
+  // suggestions that came out of those
+  delivered      Int    @default(0)
 
   @@id([organizationId, month])
+}
+
+// One row per AI model call: what it cost, never what was said.
+model AiCall {
+  id             String   @id @default(uuid())
+  organizationId String
+  month          String
+  job            String
+  model          String
+  inputTokens    Int      @default(0)
+  outputTokens   Int      @default(0)
+  cachedTokens   Int      @default(0)
+  // millionths of a dollar; null when the model has no listed price
+  costMicros     Int?
+  // no usage came back: the figure is the worst case that was set aside
+  estimated      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, month])
+}
+
+// What the whole installation has spent or set aside in one month.
+model AiSpend {
+  month           String    @id
+  committedMicros Int       @default(0)
+  warnedAt        DateTime?
+}
+
+// How a workspace sounds, its own facts and the topics it avoids.
+model BrandVoice {
+  organizationId  String   @id
+  voice           String   @default("")
+  facts           Json     @default("[]")
+  avoid           Json     @default("[]")
+  updatedByUserId String?
+  updatedAt       DateTime @updatedAt
 }
 
 // Automatic replies, opted in per channel. No row means off.

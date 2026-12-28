@@ -46,6 +46,11 @@ export const isCompanionEnabled = (
 ): boolean =>
   !!org?.id && listed(org.id) && planOf(org)[FLAG[feature]] === true;
 
+// our own brand workspaces
+export const isInHouse = (org: CompanionOrg | null | undefined): boolean =>
+  !org?.subscription?.deletedAt &&
+  org?.subscription?.subscriptionTier === 'ULTIMATE';
+
 export const suggestionLimit = (org: CompanionOrg | null | undefined): number =>
   isCompanionEnabled('suggestions', org)
     ? Number(planOf(org).comment_suggestions_per_month || 0)
@@ -55,6 +60,7 @@ export const suggestionLimit = (org: CompanionOrg | null | undefined): number =>
 export const companionUiForSelf = (org: CompanionOrg) => ({
   ...(isCompanionEnabled('comments', org) ? { comments: true } : {}),
   ...(isCompanionEnabled('suggestions', org) ? { suggestions: true } : {}),
+  ...(isCompanionEnabled('suggestions', org) && isInHouse(org) ? { commentSpend: true } : {}),
   ...(isCompanionEnabled('auto', org) ? { commentAuto: true } : {}),
   ...(isCompanionEnabled('audience_fit', org) ? { audienceFit: true } : {}),
   ...(isCompanionEnabled('page_tidy', org) ? { pageTidy: true } : {}),

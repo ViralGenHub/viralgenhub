@@ -121,6 +121,13 @@ export class AccountPurgeRepository {
         await tx.commentSend.deleteMany({
           where: { organizationId: orgId },
         });
+        // the installation's monthly total (AiSpend) stays
+        await tx.aiCall.deleteMany({
+          where: { organizationId: orgId },
+        });
+        await tx.brandVoice.deleteMany({
+          where: { organizationId: orgId },
+        });
         await tx.postOutcome.deleteMany({
           where: {
             OR: [{ organizationId: orgId }, { postId: { in: postIds } }],

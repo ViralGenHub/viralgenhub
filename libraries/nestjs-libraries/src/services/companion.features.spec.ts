@@ -74,6 +74,7 @@ describe('companion features (In-house only)', () => {
     expect(companionUiForSelf(org('ULTIMATE'))).toEqual({
       comments: true,
       suggestions: true,
+      commentSpend: true,
       commentAuto: true,
       audienceFit: true,
       pageTidy: true,

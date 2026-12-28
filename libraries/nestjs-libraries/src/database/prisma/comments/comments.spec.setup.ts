@@ -1,5 +1,7 @@
 // Test helper (not a spec): two workspaces with one Facebook Page each.
 import { CommentsRepository } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.repository';
+import { BrandVoiceRepository } from '@gitroom/nestjs-libraries/database/prisma/brand-voice/brand.voice.repository';
+import { BrandVoiceService } from '@gitroom/nestjs-libraries/database/prisma/brand-voice/brand.voice.service';
 import { fakeTable, repo } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.test.fakes';
 
 export const NOW = new Date();
@@ -60,7 +62,9 @@ export const world = () => {
     ),
   };
   const refresh: any = { refresh: jest.fn() };
-  return { repository, integrationService, refresh, integrations, posts, items, sends, usage, channels, organizations };
+  const brands = fakeTable([], [['organizationId']]);
+  const brandService = new BrandVoiceService(new BrandVoiceRepository(repo('brandVoice', brands)));
+  return { repository, integrationService, refresh, integrations, posts, items, sends, usage, channels, organizations, brands, brandService };
 };
 
 export const comment = (over: Record<string, any> = {}) => ({
@@ -88,4 +92,20 @@ export const fbComment = (id: string, message: string, over: Record<string, any>
   from: { id: 'u1', name: 'Viewer' },
   created_time: ago(1).toISOString(),
   ...over,
+});
+
+// Both model calls, answered from one description of what the model "thinks".
+export const fakeModel = (answer: Record<string, any>) => ({
+  sort: jest.fn(async (..._args: any[]) => ({
+    category: answer.category,
+    needs_answer: answer.needs_answer ?? true,
+    answered_by_other_viewer: answer.answered_by_other_viewer,
+    translation: answer.translation,
+    language: answer.language,
+  })),
+  draft: jest.fn(async (..._args: any[]) => ({
+    category: answer.draft_category || answer.category,
+    answerable_from_post: answer.answerable_from_post,
+    reply: answer.reply,
+  })),
 });

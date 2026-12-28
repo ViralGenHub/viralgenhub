@@ -7,6 +7,7 @@ import { CommentsService } from '@gitroom/nestjs-libraries/database/prisma/comme
 import {
   CompanionFeature,
   isCompanionEnabled,
+  isInHouse,
   suggestionLimit,
 } from '@gitroom/nestjs-libraries/services/companion.features';
 import {
@@ -16,6 +17,7 @@ import {
   SyncCommentsDto,
 } from '@gitroom/nestjs-libraries/dtos/comments.dto';
 import { CommentAutoService } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.auto.service';
+import { AiSpendService } from '@gitroom/nestjs-libraries/database/prisma/ai-spend/ai.spend.service';
 import { CommentSuggestService } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.suggest.service';
 
 // Comments on the workspace's own published posts. The organization always
@@ -26,7 +28,8 @@ export class CommentsController {
   constructor(
     private _commentsService: CommentsService,
     private _suggestService: CommentSuggestService,
-    private _autoService: CommentAutoService
+    private _autoService: CommentAutoService,
+    private _spendService: AiSpendService
   ) {}
 
   private guard(org: Organization, feature: CompanionFeature = 'comments') {
@@ -45,6 +48,20 @@ export class CommentsController {
   inbox(@GetOrgFromRequest() org: Organization, @Query() query: GetCommentsDto) {
     this.guard(org);
     return this._commentsService.inbox(org.id, query);
+  }
+
+  // what suggestions cost this month, for our own workspaces
+  @Get('/usage')
+  usage(@GetOrgFromRequest() org: Organization) {
+    this.guard(org, 'suggestions');
+    if (!isInHouse(org as any)) {
+      throw new HttpException({ code: 'feature_off' }, 403);
+    }
+    return this._suggestService
+      .deliveredThisMonth(org.id)
+      .then((delivered) =>
+        this._spendService.monthSummary(org.id, ['comment_sort', 'comment_draft'], delivered)
+      );
   }
 
   @Post('/sync')

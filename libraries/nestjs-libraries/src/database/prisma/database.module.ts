@@ -50,6 +50,10 @@ import { CommentsService } from '@gitroom/nestjs-libraries/database/prisma/comme
 import { CommentModel } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.ai';
 import { CommentSuggestService } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.suggest.service';
 import { CommentAutoService } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.auto.service';
+import { AiSpendRepository } from '@gitroom/nestjs-libraries/database/prisma/ai-spend/ai.spend.repository';
+import { AiSpendService } from '@gitroom/nestjs-libraries/database/prisma/ai-spend/ai.spend.service';
+import { BrandVoiceRepository } from '@gitroom/nestjs-libraries/database/prisma/brand-voice/brand.voice.repository';
+import { BrandVoiceService } from '@gitroom/nestjs-libraries/database/prisma/brand-voice/brand.voice.service';
 import { AudienceFitService } from '@gitroom/nestjs-libraries/database/prisma/outcomes/audience.fit.service';
 import { PageTidyService } from '@gitroom/nestjs-libraries/database/prisma/comments/page.tidy.service';
 import { EngineFeatures } from '@gitroom/nestjs-libraries/services/engine.features';
@@ -167,6 +171,10 @@ import { FollowupsService } from '@gitroom/nestjs-libraries/database/prisma/outc
     AdminInsightsService,
     EarlyAccessRepository,
     EarlyAccessService,
+    AiSpendRepository,
+    AiSpendService,
+    BrandVoiceRepository,
+    BrandVoiceService,
     CommentsRepository,
     CommentsService,
     CommentModel,

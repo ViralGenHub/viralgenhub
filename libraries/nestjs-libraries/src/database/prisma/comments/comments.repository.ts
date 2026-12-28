@@ -172,6 +172,21 @@ export class CommentsRepository {
     });
   }
 
+  // drafts that reached a person or the automatic mode
+  async countDelivered(organizationId: string, month: string) {
+    await this._usage.model.commentUsage.updateMany({
+      where: { organizationId, month },
+      data: { delivered: { increment: 1 } },
+    });
+  }
+
+  async delivered(organizationId: string, month: string) {
+    const row = await this._usage.model.commentUsage.findFirst({
+      where: { organizationId, month },
+    });
+    return row?.delivered || 0;
+  }
+
   async organizationPlan(organizationId: string) {
     return this._organization.model.organization.findFirst({
       where: { id: organizationId },

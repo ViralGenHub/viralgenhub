@@ -67,6 +67,10 @@ const CommentRow: FC<{
       rejected: t('comments_r_rejected', 'No suitable draft this time.'),
       no_reply: t('comments_r_none', 'Better left without a reply.'),
       limit: t('comments_r_limit', 'This month’s suggestions are used up.'),
+      budget: t(
+        'comments_r_budget',
+        'This month’s AI budget is used up. Suggestions start again next month; you can still reply yourself.'
+      ),
       ai_off: t('comments_r_off', 'Suggestions are not available right now.'),
       ai_error: t('comments_r_error', 'Suggestion failed. Try again.'),
     })[reason] || reason;
