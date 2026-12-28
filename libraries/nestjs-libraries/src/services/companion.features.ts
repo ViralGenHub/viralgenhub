@@ -60,6 +60,7 @@ export const suggestionLimit = (org: CompanionOrg | null | undefined): number =>
 export const companionUiForSelf = (org: CompanionOrg) => ({
   ...(isCompanionEnabled('comments', org) ? { comments: true } : {}),
   ...(isCompanionEnabled('suggestions', org) ? { suggestions: true } : {}),
+  ...(isCompanionEnabled('suggestions', org) && isInHouse(org) ? { commentSpend: true } : {}),
   ...(isCompanionEnabled('auto', org) ? { commentAuto: true } : {}),
   ...(isCompanionEnabled('audience_fit', org) ? { audienceFit: true } : {}),
   ...(isCompanionEnabled('page_tidy', org) ? { pageTidy: true } : {}),
