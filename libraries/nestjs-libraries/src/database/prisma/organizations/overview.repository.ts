@@ -23,6 +23,25 @@ export class OverviewRepository {
     private _outcome: PrismaRepository<'postOutcome'>
   ) {}
 
+  // New ideas still worth acting on: status NEW, not deleted, not expired
+  private newIdeaGroups(orgIds: string[], now: Date) {
+    return this._idea.model.idea.groupBy({
+      by: ['organizationId'],
+      where: {
+        organizationId: { in: orgIds },
+        deletedAt: null,
+        status: 'NEW',
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+      _count: { _all: true },
+    });
+  }
+
+  async newIdeaCounts(orgIds: string[], now = new Date()) {
+    const rows = orgIds.length ? await this.newIdeaGroups(orgIds, now) : [];
+    return new Map(rows.map((r) => [r.organizationId, r._count._all]));
+  }
+
   async getCounts(orgIds: string[], now = new Date()): Promise<OverviewCounts> {
     const empty: OverviewCounts = {
       channelsTotal: new Map(),
@@ -91,17 +110,7 @@ export class OverviewRepository {
           where: { ...livePost, state: 'DRAFT' },
           _count: { _all: true },
         }),
-        // New ideas still worth acting on: status NEW, not deleted, not expired
-        this._idea.model.idea.groupBy({
-          by: ['organizationId'],
-          where: {
-            organizationId: { in: orgIds },
-            deletedAt: null,
-            status: 'NEW',
-            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
-          },
-          _count: { _all: true },
-        }),
+        this.newIdeaGroups(orgIds, now),
         // Own wins: distinct posts with a winning outcome in the last 7 days
         // (same flag the Results page uses); grouped by org+post, counted below.
         this._outcome.model.postOutcome.groupBy({

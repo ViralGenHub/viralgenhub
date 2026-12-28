@@ -62,6 +62,19 @@ export class GetIdeasDto {
   limit?: number;
 }
 
+// the list across the user's workspaces; `customer` belongs to one workspace
+// and is ignored there
+export class GetWorkspaceIdeasDto extends GetIdeasDto {
+  @IsOptional()
+  @IsString()
+  workspace?: string;
+}
+
+export class SendIdeaDto {
+  @IsString()
+  targetWorkspaceId: string;
+}
+
 export class UpdateIdeaDto {
   @IsIn(IDEA_STATUS_VALUES as unknown as string[])
   status: (typeof IDEA_STATUS_VALUES)[number];

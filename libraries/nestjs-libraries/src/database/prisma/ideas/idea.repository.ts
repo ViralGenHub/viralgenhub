@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { IdeaStatus, Prisma } from '@prisma/client';
 import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 
 // Never return a raw row of Integration or User: explicit selects only.
@@ -42,6 +42,11 @@ const ideaSelect = {
   updatedAt: true,
 } satisfies Prisma.IdeaSelect;
 
+const acrossSelect = {
+  ...ideaSelect,
+  organizationId: true,
+} satisfies Prisma.IdeaSelect;
+
 export type IdeaRow = Prisma.IdeaGetPayload<{ select: typeof ideaSelect }>;
 
 export type IdeaListFilter = {
@@ -64,12 +69,37 @@ export class IdeaRepository {
   ) {}
 
   list(orgId: string, f: IdeaListFilter) {
-    return this._idea.model.idea.findMany({
+    return this._idea.model.idea.findMany(this.listArgs(orgId, f, ideaSelect));
+  }
+
+  // several workspaces in one query. The caller must pass only workspaces the
+  // signed-in user may use; the org id comes back so each row can be labelled
+  listAcross(orgIds: string[], f: IdeaListFilter) {
+    return this._idea.model.idea.findMany(
+      this.listArgs({ in: orgIds }, f, acrossSelect)
+    );
+  }
+
+  // a paging cursor is only honoured when it points inside the same scope
+  async isInOrgs(orgIds: string[], id: string) {
+    return !!(await this._idea.model.idea.findFirst({
+      where: { id, organizationId: { in: orgIds } },
+      select: { id: true },
+    }));
+  }
+
+  private listArgs<S extends Prisma.IdeaSelect>(
+    organizationId: string | { in: string[] },
+    f: IdeaListFilter,
+    select: S
+  ) {
+    const notDeleted: Prisma.IdeaWhereInput = { deletedAt: null };
+    return {
       where: {
-        organizationId: orgId,
-        deletedAt: null,
+        organizationId,
+        ...notDeleted,
         ...(f.status
-          ? { status: f.status.toUpperCase() as Prisma.IdeaWhereInput['status'] }
+          ? { status: f.status.toUpperCase() as IdeaStatus }
           : {}),
         ...(f.customerId ? { customerId: f.customerId } : {}),
         ...(f.feedback ? { feedback: f.feedback } : {}),
@@ -77,11 +107,47 @@ export class IdeaRepository {
       },
       orderBy:
         f.sort === 'expiry'
-          ? [{ expiresAt: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }]
-          : [{ score: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
+          ? [
+              { expiresAt: { sort: 'asc' as const, nulls: 'last' as const } },
+              { id: 'asc' as const },
+            ]
+          : [
+              { score: { sort: 'desc' as const, nulls: 'last' as const } },
+              { id: 'asc' as const },
+            ],
       take: f.limit,
       ...(f.cursor ? { cursor: { id: f.cursor }, skip: 1 } : {}),
-      select: ideaSelect,
+      select,
+    };
+  }
+
+  // approved / made ideas of several workspaces, newest moves first: one
+  // bounded query for the whole set
+  listForSyncAcross(orgIds: string[]) {
+    return this._idea.model.idea.findMany({
+      where: {
+        organizationId: { in: orgIds },
+        deletedAt: null,
+        status: { in: ['APPROVED', 'MADE'] },
+      },
+      orderBy: { statusChangedAt: 'desc' },
+      take: 200,
+      select: acrossSelect,
+    });
+  }
+
+  // what these workspaces approved, made or posted since `since`
+  listRecentlyWorkedOn(orgIds: string[], since: Date) {
+    return this._idea.model.idea.findMany({
+      where: {
+        organizationId: { in: orgIds },
+        deletedAt: null,
+        status: { in: ['APPROVED', 'MADE', 'POSTED'] },
+        statusChangedAt: { gte: since },
+      },
+      orderBy: { statusChangedAt: 'desc' },
+      take: 500,
+      select: { organizationId: true, topic: true },
     });
   }
 

@@ -43,6 +43,7 @@ import { AutopostRepository } from '@gitroom/nestjs-libraries/database/prisma/au
 import { AutopostService } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.service';
 import { IdeaRepository } from '@gitroom/nestjs-libraries/database/prisma/ideas/idea.repository';
 import { IdeaService } from '@gitroom/nestjs-libraries/database/prisma/ideas/idea.service';
+import { IdeaWorkspacesService } from '@gitroom/nestjs-libraries/database/prisma/ideas/idea.workspaces.service';
 import { HookRepository } from '@gitroom/nestjs-libraries/database/prisma/hooks/hook.repository';
 import { HookService } from '@gitroom/nestjs-libraries/database/prisma/hooks/hook.service';
 import { CommentsRepository } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.repository';
@@ -140,6 +141,7 @@ import { FollowupsService } from '@gitroom/nestjs-libraries/database/prisma/outc
     SetsRepository,
     IdeaRepository,
     IdeaService,
+    IdeaWorkspacesService,
     HookRepository,
     HookService,
     EngineFeatures,
