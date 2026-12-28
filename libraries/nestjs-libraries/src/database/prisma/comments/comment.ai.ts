@@ -174,6 +174,9 @@ const BOT_TALK =
   /\b(as an ai|as a bot|i am an ai|i'?m an ai|language model|as an assistant|i am a bot|i'?m a bot|artificial intelligence|chatgpt|ai|a\.i\.|bots?)\b/i;
 const CLAIMS_PERSON =
   /\b(i'?m (a )?(real )?(human|person)|i am (a )?(real )?(human|person)|i typed|typed (this|by)|not a (bot|robot)|(100% )?human[- ](made|voiced|written)|no robots?)\b/i;
+// a promise is ours to make only when our post or a saved fact makes it
+const PROMISE =
+  /\b(guarantee[ds]?|(we|i)('ll| will)? promise|refund(s|ed)?|reimburse\w*|compensat\w+|for free|free of charge|free (copy|gift|sample|ticket|trial|month|access|session|class|lesson|delivery|shipping)|send you)\b/gi;
 const TEAM_CLAIMS =
   /\b(our (little |small )?team|took us (weeks|months|years|ages)|we spent \w+ (days|weeks|months))\b/i;
 const ARGUE =
@@ -182,11 +185,22 @@ const PRIVATE = /\b(dm|whatsapp|inbox|message|email|call|text) (me|us)\b/i;
 const ASK_PERSONAL =
   /\b(where (are you|do you live|you from)|how old|(what|which) country|your (age|name|school|number|email|address|location|city|town))\b/i;
 const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/;
-const NUMBER = /\d+(?:[.,]\d+)*/g;
-// the same figure however it is written: 2,000 = 2 000 = 2.000, and 2,5 = 2.5
+const NUMBER = /(?:(?<=^|[\s(])-)?\d+(?:[.,]\d+)*/g;
+// The same figure however it is written: 2,000 = 2 000, 1.234.567 = 1,234,567
+// and 2,5 = 2.5. A lone dot before three digits (3.125) can be read two ways, so
+// it stays as written. "In 2019 300 people" is two figures, and -5 is not 5.
 const figures = (text: string): string[] =>
-  (text.replace(/(?<=\d)[ \u00a0\u202f](?=\d{3}(?!\d))/g, ',').match(NUMBER) || []).map((n) =>
-    n.replace(/[.,](?=\d{3}(?!\d))/g, '').replace(',', '.')
+  (
+    text
+      .replace(/\bminus (?=\d)|\u2212(?=\d)/gi, '-')
+      .replace(/(?<=(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})*)[ \u00a0\u202f](?=\d{3}(?!\d))/g, ',')
+      .match(NUMBER) || []
+  ).map((n) =>
+    /^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(n)
+      ? n.replace(/,/g, '')
+      : /^-?\d{1,3}((\.\d{3}){2,}(,\d+)?|(\.\d{3})+,\d+)$/.test(n)
+        ? n.replace(/\./g, '').replace(',', '.')
+        : n.replace(',', '.')
   );
 
 const TLD =
@@ -236,7 +250,7 @@ const sentences = (text: string) => plain(text).split(/(?<=[.!?\n])\s+/);
 const supports = (reply: string, source: string) => {
   const backing = sentences(source)
     .filter((s) => negated(s) === negated(reply))
-    .join(' ');
+    .join('\n');
   const known = new Set(stems(backing));
   const numbers = new Set(figures(backing));
   return (
@@ -245,6 +259,9 @@ const supports = (reply: string, source: string) => {
     figures(reply).every((n) => numbers.has(n))
   );
 };
+
+// courtesy, not a "no": it must not hide that the rest says the opposite
+const COURTESY = /\b(no (problem|worries|trouble)|not to worry|not at all)\b/gi;
 
 const content = (text: string) => stems(text).filter((w) => !FREE_WORDS.has(w) && !NEGATION.test(w));
 
@@ -257,7 +274,7 @@ const contradicts = (reply: string, fact: string) =>
       !!wanted.length &&
       sentences(reply).some((r) => {
         const said = new Set(stems(r));
-        return negated(r) !== negated(f) && wanted.every((w) => said.has(w));
+        return negated(r.replace(COURTESY, '')) !== negated(f) && wanted.every((w) => said.has(w));
       })
     );
   });
@@ -319,7 +336,7 @@ export const replyProblems = (
   const auto = context.postOnly !== undefined;
   const facts = auto ? [] : context.facts || [];
   const numbers = new Set(
-    figures(auto ? context.postOnly! : [context.known, ...facts].join(' '))
+    figures(auto ? context.postOnly! : [context.known, ...facts].join('\n'))
   );
   check(d.length > MAX_SUGGESTION_LENGTH, 'too long');
   check(URL_RE.test(d), 'contains a link');
@@ -334,6 +351,11 @@ export const replyProblems = (
   check(BOT_TALK.test(d), 'talks about AI or bots');
   check(CLAIMS_PERSON.test(d), 'claims a person wrote it');
   check(TEAM_CLAIMS.test(d), 'invents claims about the team');
+  const ours = plain([context.postOnly ?? context.post ?? '', ...facts].join('\n')).toLowerCase();
+  check(
+    (plain(d).toLowerCase().match(PROMISE) || []).some((p) => !ours.includes(p)),
+    'promises something'
+  );
   check(ARGUE.test(d), 'argues');
   check(PRIVATE.test(d), 'invites private messages');
   check(ASK_PERSONAL.test(d), 'asks for personal details');

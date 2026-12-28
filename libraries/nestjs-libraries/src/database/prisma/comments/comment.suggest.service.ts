@@ -16,6 +16,7 @@ import {
 import {
   classifyComment,
   CommentCategory,
+  looksLikeInstruction,
   strictestCategory,
 } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.rules';
 import { PlatformContext, safeMessage } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.platform';
@@ -37,6 +38,7 @@ export type NoSuggestion =
   | 'sensitive'
   | 'rejected'
   | 'no_reply'
+  | 'needs_person'
   | 'limit'
   | 'budget'
   | 'ai_off'
@@ -212,13 +214,16 @@ export class CommentSuggestService {
 
     // Facts go to the drafter only when a person will read the draft, and only
     // in English: the check that one fact backs it reads English.
+    // A thread that tries to give orders gets neither our facts nor our voice.
+    const orders = thread.some((c) => !c.isOurs && looksLikeInstruction(c.text));
     const facts =
-      !params.auto && sorted.language?.trim().toLowerCase() === 'en'
+      !params.auto && !orders && sorted.language?.trim().toLowerCase() === 'en'
         ? brand?.facts || []
         : [];
+    const voice = orders ? '' : brand?.voice || '';
     const draftBrand =
-      brand && (brand.voice || brand.avoid.length || facts.length)
-        ? { ...brand, facts }
+      brand && (voice || brand.avoid.length || facts.length)
+        ? { ...brand, voice, facts }
         : null;
 
     category = strictestCategory(category, sorted.category);
@@ -267,10 +272,13 @@ export class CommentSuggestService {
       return late;
     }
     if (!answer.reply?.trim()) {
-      return done({ ...base, reason: 'no_reply' });
+      return done({
+        ...base,
+        reason: [category, sorted.category, answer.category].includes('question') ? 'needs_person' : 'no_reply',
+      });
     }
     const problems = replyProblems(answer.reply, {
-      known: [postText, ...thread.map((c) => c.text || '')].join(' '),
+      known: [postText, ...thread.map((c) => c.text || '')].join('\n'),
       recentReplies,
       ...(params.auto ? { postOnly: postText } : {}),
       post: postText,
