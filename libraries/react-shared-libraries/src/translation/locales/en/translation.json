@@ -1287,6 +1287,7 @@
   "mobile_continue_cancel": "Cancel",
   "mobile_continue_invalid": "This link has expired or was already used. Go back to the app and try again.",
   "mobile_compose_no_channel": "Connect a channel first, then share again.",
+  "vgh_from_idea": "From an idea",
   "ideas_ws_copied": "Copied from another workspace",
   "ideas_ws_label": "Workspace",
   "ideas_ws_this": "This workspace",
