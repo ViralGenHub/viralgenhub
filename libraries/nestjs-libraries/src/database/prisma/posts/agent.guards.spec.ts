@@ -7,7 +7,7 @@ dayjs.extend(utc);
 jest.mock('@gitroom/nestjs-libraries/integrations/integration.manager', () => ({
   IntegrationManager: class {},
 }));
-jest.mock('file-type', () => ({ fileTypeFromBuffer: jest.fn() }));
+jest.mock('file-type', () => ({ fileTypeFromBuffer: jest.fn() }), { virtual: true });
 jest.mock('bcrypt', () => ({ hashSync: jest.fn(), compareSync: jest.fn() }));
 
 import { agentGuardConfig, contentHash, normaliseText } from './agent.guards';
