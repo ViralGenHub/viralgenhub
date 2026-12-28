@@ -22,15 +22,22 @@ const build = () => {
     findMany: jest.fn(),
   };
   const plugs: any = { model: { plugs: { findFirst: jest.fn() } } };
+  const commentItem = { deleteMany: jest.fn(async () => ({ count: 0 })) };
+  const commentChannel = {
+    deleteMany: jest.fn(async () => ({ count: 0 })),
+    updateMany: jest.fn(async () => ({ count: 0 })),
+  };
   const repo = new IntegrationRepository(
     { model: { integration } } as any,
     { model: { post: {} } } as any,
     plugs,
     { model: {} } as any,
     { model: {} } as any,
-    { model: {} } as any
+    { model: {} } as any,
+    { model: { commentItem } } as any,
+    { model: { commentChannel } } as any
   );
-  return { repo, integration, plugs };
+  return { repo, integration, plugs, commentItem, commentChannel };
 };
 
 const create = (repo: IntegrationRepository, oneTime = false) =>
@@ -185,5 +192,27 @@ describe('IntegrationRepository deleteChannel', () => {
     expect(call.data.token).toBe('');
     expect(call.data.refreshToken).toBeNull();
     expect(call.data.tokenExpiration).toBeNull();
+  });
+});
+
+describe('IntegrationRepository and stored comments', () => {
+  const where = { organizationId: 'org', integrationId: 'i1' };
+
+  it('removes a removed channel\'s comments and opt-in', async () => {
+    const { repo, commentItem, commentChannel } = build();
+    await repo.deleteChannel('org', 'i1');
+    expect(commentItem.deleteMany).toHaveBeenCalledWith({ where });
+    expect(commentChannel.deleteMany).toHaveBeenCalledWith({ where });
+  });
+
+  it('opts a disabled channel out of automatic replies', async () => {
+    const { repo, integration, commentChannel } = build();
+    await repo.disableChannel('org', 'i1');
+    integration.findMany.mockResolvedValue([{ id: 'i1' }]);
+    await repo.disableIntegrations('org', 1);
+    expect(commentChannel.updateMany.mock.calls).toEqual([
+      [{ where, data: { autoEnabled: false } }],
+      [{ where, data: { autoEnabled: false } }],
+    ]);
   });
 });

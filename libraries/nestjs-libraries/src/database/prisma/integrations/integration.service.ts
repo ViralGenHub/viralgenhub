@@ -403,6 +403,10 @@ export class IntegrationService {
     return summary;
   }
 
+  stopAutoReplies(org: string) {
+    return this._integrationRepository.stopAutoReplies(org);
+  }
+
   async disableChannel(org: string, id: string) {
     return this._integrationRepository.disableChannel(org, id);
   }

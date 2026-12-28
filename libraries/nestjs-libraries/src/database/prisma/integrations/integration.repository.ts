@@ -47,7 +47,9 @@ export class IntegrationRepository {
     private _plugs: PrismaRepository<'plugs'>,
     private _exisingPlugData: PrismaRepository<'exisingPlugData'>,
     private _customers: PrismaRepository<'customer'>,
-    private _mentions: PrismaRepository<'mentions'>
+    private _mentions: PrismaRepository<'mentions'>,
+    private _commentItems: PrismaRepository<'commentItem'>,
+    private _commentChannels: PrismaRepository<'commentChannel'>
   ) {
     warnIfTokenEncryptionDisabled();
   }
@@ -235,6 +237,7 @@ export class IntegrationRepository {
           ...WIPED_TOKENS,
         },
       });
+      await this.forgetComments(params.organizationId!, id);
     }
 
     return this._integration.model.integration
@@ -795,7 +798,27 @@ export class IntegrationRepository {
     });
   }
 
+  // Automatic replies never resume by themselves: re-enabling a channel, or
+  // getting a plan back, leaves them off until a person switches them on.
+  async stopAutoReplies(org: string, integrationId?: string) {
+    await this._commentChannels.model.commentChannel.updateMany({
+      where: {
+        organizationId: org,
+        ...(integrationId ? { integrationId } : {}),
+      },
+      data: { autoEnabled: false },
+    });
+  }
+
+  // A removed channel keeps no comment text and no opt-in.
+  private async forgetComments(org: string, integrationId: string) {
+    const where = { organizationId: org, integrationId };
+    await this._commentItems.model.commentItem.deleteMany({ where });
+    await this._commentChannels.model.commentChannel.deleteMany({ where });
+  }
+
   async disableChannel(org: string, id: string) {
+    await this.stopAutoReplies(org, id);
     await this._integration.model.integration.update({
       where: {
         id,
@@ -833,8 +856,8 @@ export class IntegrationRepository {
   // Removing a channel also destroys its platform tokens (the privacy policy
   // promises tokens are kept only while a channel is connected). The row stays
   // soft-deleted for post history; reconnecting stores fresh tokens.
-  deleteChannel(org: string, id: string) {
-    return this._integration.model.integration.update({
+  async deleteChannel(org: string, id: string) {
+    const removed = await this._integration.model.integration.update({
       select: {
         id: true,
       },
@@ -847,6 +870,8 @@ export class IntegrationRepository {
         ...WIPED_TOKENS,
       },
     });
+    await this.forgetComments(org, id);
+    return removed;
   }
 
   async deleteIntegrationsForAccount(org: string) {
@@ -927,6 +952,7 @@ export class IntegrationRepository {
     });
 
     for (const channel of getChannels) {
+      await this.stopAutoReplies(org, channel.id);
       await this._integration.model.integration.update({
         where: {
           id: channel.id,

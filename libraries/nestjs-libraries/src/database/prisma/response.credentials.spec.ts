@@ -104,7 +104,9 @@ describe('#148 integration repository responses', () => {
       { model: { plugs: {} } } as any,
       { model: {} } as any,
       { model: { customer } } as any,
-      { model: {} } as any
+      { model: {} } as any,
+      {} as any,
+      {} as any
     );
     return { repo, integration };
   };

@@ -127,6 +127,10 @@ export class SubscriptionService {
     const from = pricing[getCurrentSubscription?.subscriptionTier || 'FREE'];
     const to = pricing[billing];
 
+    if (!to.engine_comment_auto) {
+      await this._integrationService.stopAutoReplies(organizationId);
+    }
+
     const allChannels = await this._integrationService.getIntegrationsList(
       organizationId
     );
@@ -208,6 +212,10 @@ export class SubscriptionService {
 
     const from = pricing[getCurrentSubscription?.subscriptionTier || 'FREE'];
     const to = pricing[billing];
+
+    if (!to.engine_comment_auto) {
+      await this._integrationService.stopAutoReplies(getOrgByCustomerId.id);
+    }
 
     const allChannels = await this._integrationService.getIntegrationsList(
       getOrgByCustomerId?.id!
