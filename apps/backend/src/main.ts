@@ -34,6 +34,7 @@ async function start() {
         'x-postiz-org',
         'x-postiz-include-deleted',
         'x-turnstile-token',
+        'x-vgh-mobile',
         'x-copilotkit-runtime-client-gql-version',
       ],
       exposedHeaders: [

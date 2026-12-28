@@ -614,6 +614,18 @@ export class AuthService {
     return this.startSession(user, meta);
   }
 
+  // Native app hand-off: the same session password login creates (a UserSession
+  // row, the same JWT) for a user whose code was just redeemed. The code was
+  // minted from a signed-in session, so the second factor was already done
+  // there; everything else normal login checks is checked here again.
+  async startMobileSession(userId: string, meta: SessionMeta) {
+    const user = await this._userService.getUserById(userId);
+    if (!user || !user.activated || user.disabled) {
+      return null;
+    }
+    return this.startSession(user, meta);
+  }
+
   // "This wasn't me": signs every session out and starts a password reset
   async secureAccount(token: string) {
     const t = verifyPurposeToken<{ id: string }>(token, 'secure-account');

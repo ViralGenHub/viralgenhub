@@ -41,7 +41,8 @@ describe('UsersController.getSelf', () => {
       {} as any,
       {} as any,
       {} as any,
-      { canView: async () => false } as any, { policyFor: async () => ({ reason: null as any, satisfied: true, blocked: false, forceSetup: false, graceDaysLeft: null as any, graceEndsAt: null as any }), nudgeFor: async () => ({ enabled: false, nudge: false }), revokeSession: async () => ({}) } as any
+      { canView: async () => false } as any, { policyFor: async () => ({ reason: null as any, satisfied: true, blocked: false, forceSetup: false, graceDaysLeft: null as any, graceEndsAt: null as any }), nudgeFor: async () => ({ enabled: false, nudge: false }), revokeSession: async () => ({}) } as any,
+      {} as any
   );
     const res: any = await controller.getSelf(
       { id: 'u1', email: 'u@x.test', password: 'bcrypt-hash', isSuperAdmin: false } as any,
@@ -60,7 +61,8 @@ describe('UsersController.getSelf', () => {
     process.env.ENGINE_UI_ORGS = 'org1';
     const controller = new UsersController(
       {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
-      { canView: async () => true } as any, { policyFor: async () => ({ reason: null as any, satisfied: true, blocked: false, forceSetup: false, graceDaysLeft: null as any, graceEndsAt: null as any }), nudgeFor: async () => ({ enabled: false, nudge: false }), revokeSession: async () => ({}) } as any
+      { canView: async () => true } as any, { policyFor: async () => ({ reason: null as any, satisfied: true, blocked: false, forceSetup: false, graceDaysLeft: null as any, graceEndsAt: null as any }), nudgeFor: async () => ({ enabled: false, nudge: false }), revokeSession: async () => ({}) } as any,
+      {} as any
   );
     const res: any = await controller.getSelf(
       { id: 'u1', email: 'u@x.test', isSuperAdmin: false } as any,
@@ -82,7 +84,8 @@ describe('UsersController.getOverview', () => {
   const make = (canView: boolean) =>
     new UsersController(
       {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
-      { canView: async () => canView, getOverview: async () => ({ workspaces: [] as any[] }) } as any, { policyFor: async () => ({ reason: null as any, satisfied: true, blocked: false, forceSetup: false, graceDaysLeft: null as any, graceEndsAt: null as any }), nudgeFor: async () => ({ enabled: false, nudge: false }), revokeSession: async () => ({}) } as any
+      { canView: async () => canView, getOverview: async () => ({ workspaces: [] as any[] }) } as any, { policyFor: async () => ({ reason: null as any, satisfied: true, blocked: false, forceSetup: false, graceDaysLeft: null as any, graceEndsAt: null as any }), nudgeFor: async () => ({ enabled: false, nudge: false }), revokeSession: async () => ({}) } as any,
+      {} as any
   );
 
   it('answers 403 engine_feature_off (never 401) when the overview is off', async () => {

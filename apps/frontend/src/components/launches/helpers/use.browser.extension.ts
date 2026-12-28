@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
+import { useIsNativeApp } from '@gitroom/frontend/components/mobile/native.app';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import {
   BrowserKind,
@@ -30,6 +31,8 @@ export interface BrowserExtension {
 // postMessage bridge. Same messages either way (PING, GET_COOKIES, ...).
 export const useBrowserExtension = (): BrowserExtension => {
   const { extensionId, extensionIds } = useVariables();
+  // the native app has no browser extension: nothing to offer or install
+  const isNativeApp = useIsNativeApp();
   return useMemo(() => {
     const targets = parseExtensionIds(extensionIds, extensionId);
     const browser = detectBrowser(
@@ -56,10 +59,10 @@ export const useBrowserExtension = (): BrowserExtension => {
     });
     return {
       targets,
-      configured: hasExtension(targets),
+      configured: hasExtension(targets) && !isNativeApp,
       browser,
       install: installTarget(targets, browser),
       client,
     };
-  }, [extensionId, extensionIds]);
+  }, [extensionId, extensionIds, isNativeApp]);
 };

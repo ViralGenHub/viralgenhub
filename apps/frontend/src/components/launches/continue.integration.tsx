@@ -15,6 +15,10 @@ import {
   readExtensionCode,
 } from '@gitroom/frontend/components/launches/extension.code.stash';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
+import {
+  isNativeAppRuntime,
+  readMobileMarker,
+} from '@gitroom/frontend/components/mobile/native.app';
 import { useBrowserExtension } from '@gitroom/frontend/components/launches/helpers/use.browser.extension';
 
 interface TwoStepState {
@@ -48,6 +52,16 @@ export const ContinueIntegration: FC<{
   // Helper to handle navigation - redirects if logged or returnURL exists, otherwise shows inline
   const navigateOrShow = useCallback(
     (path: string, returnURL: string | undefined, successMessage: string) => {
+      // the native app started this connect in the phone's browser: go back to it
+      if (
+        !returnURL &&
+        logged &&
+        !isNativeAppRuntime() &&
+        readMobileMarker() === 'connect'
+      ) {
+        window.location.href = '/mobile/return';
+        return;
+      }
       if (returnURL) {
         // If returnURL exists, always redirect to it with the path params
         const params = path.includes('?') ? path.split('?')[1] : '';

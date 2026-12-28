@@ -14,7 +14,8 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 export class UsersRepository {
   constructor(
     private _user: PrismaRepository<'user'>,
-    private _transaction: PrismaTransaction
+    private _transaction: PrismaTransaction,
+    private _handoff: PrismaRepository<'mobileHandoff'>
   ) {}
 
   async switchUserCredentials(currentUserId: string, targetUserId: string) {
@@ -352,6 +353,9 @@ export class UsersRepository {
 
   async updatePassword(id: string, password: string) {
     const hashed = await AuthService.hashPassword(password);
+    // a password reset/change ends every way of starting a session, including
+    // an unused native app hand-off code
+    await this._handoff.model.mobileHandoff.deleteMany({ where: { userId: id } });
     return this._user.model.user.update({
       where: {
         id,

@@ -1,4 +1,5 @@
 import { FC, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { isNativeAppRuntime } from '@gitroom/frontend/components/mobile/native.app';
 import { useSearchParams } from 'next/navigation';
 import Loading from '@gitroom/frontend/components/layout/loading';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
@@ -103,10 +104,15 @@ export const ChannelsAfterPayment: FC<{
           title: t('channels_still_disabled', 'Your channels are disabled'),
           onlyApprove: true,
           approveLabel: t('ok', 'OK'),
-          description: t(
-            'channels_still_disabled_description',
-            "Your plan doesn't cover all of your connected channels, so they stay disabled. Enable the ones you want from each channel's menu, up to your plan's limit, or upgrade your plan to enable all of them."
-          ),
+          description: isNativeAppRuntime()
+            ? t(
+                'channels_still_disabled_description_app',
+                "Your plan doesn't cover all of your connected channels, so they stay disabled. Enable the ones you want from each channel's menu, up to your plan's limit. Your plan is managed on the web."
+              )
+            : t(
+                'channels_still_disabled_description',
+                "Your plan doesn't cover all of your connected channels, so they stay disabled. Enable the ones you want from each channel's menu, up to your plan's limit, or upgrade your plan to enable all of them."
+              ),
         });
         return;
       }

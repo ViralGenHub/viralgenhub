@@ -4,12 +4,17 @@ import { useCallback } from 'react';
 import SafeImage from '@gitroom/react/helpers/safe.image';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
+import { postToApp } from '@gitroom/frontend/components/mobile/native.app';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 export const OauthProvider = () => {
   const fetch = useFetch();
   const { oauthLogoUrl, oauthDisplayName } = useVariables();
   const t = useT();
   const gotoLogin = useCallback(async () => {
+    // inside the native app the sign-in runs in the phone's own browser
+    if (postToApp({ type: 'oauth-login', provider: 'GENERIC' })) {
+      return;
+    }
     try {
       const response = await fetch('/auth/oauth/GENERIC');
       if (!response.ok) {

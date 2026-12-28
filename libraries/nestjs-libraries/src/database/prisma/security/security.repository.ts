@@ -14,7 +14,8 @@ export class SecurityRepository {
     private _challenge: PrismaRepository<'webAuthnChallenge'>,
     private _org: PrismaRepository<'organization'>,
     private _raw: PrismaRepository<'$executeRaw'>,
-    private _integration: PrismaRepository<'integration'>
+    private _integration: PrismaRepository<'integration'>,
+    private _handoff: PrismaRepository<'mobileHandoff'>
   ) {}
 
   // ---- user: two-factor state ----------------------------------------------
@@ -287,6 +288,9 @@ export class SecurityRepository {
       where: { id: { in: rows.map((r) => r.id) } },
       data: { revokedAt: new Date() },
     });
+    // a native app hand-off code is a way to start a session: none may outlive
+    // a revoke
+    await this._handoff.model.mobileHandoff.deleteMany({ where: { userId } });
     return rows.map((r) => r.id);
   }
 

@@ -1,4 +1,5 @@
 import { FC, useCallback, useMemo, useState } from 'react';
+import { connectInApp } from '@gitroom/frontend/components/mobile/connect.in.app';
 import { Integration } from '@prisma/client';
 import useSWR from 'swr';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
@@ -233,6 +234,13 @@ export const RenderAnalytics: FC<{
         }
       ) =>
       async () => {
+        if (
+          connectInApp(
+            `/integrations/social/${integrationData.identifier}?refresh=${integrationData.internalId}`
+          )
+        ) {
+          return;
+        }
         const { url } = await (
           await fetch(
             `/integrations/social/${integrationData.identifier}?refresh=${integrationData.internalId}`,

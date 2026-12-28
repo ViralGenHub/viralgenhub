@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpException,
   Param,
   Post,
   Query,
@@ -39,14 +40,35 @@ import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
 import { Provider } from '@prisma/client';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 import * as Sentry from '@sentry/nestjs';
+import { MobileService } from '@gitroom/nestjs-libraries/database/prisma/mobile/mobile.service';
+import { safeNextPath } from '@gitroom/helpers/utils/mobile.app';
+import {
+  clearMobileMarker,
+  setMobileMarker,
+} from '@gitroom/backend/services/auth/mobile.marker';
 import { FarcasterProvider } from '@gitroom/nestjs-libraries/integrations/social/farcaster.provider';
+
+// The public mobile hand-off endpoints only answer a JSON request that carries
+// x-vgh-mobile: 1. A cross-site page cannot send that header without a CORS
+// preflight (which only our own origins pass), and an HTML form cannot send
+// JSON. Refused before the code is touched, so it is not burned.
+export const requireMobileJson = (req: Request) => {
+  const type = String(req.headers?.['content-type'] || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  if (type !== 'application/json' || req.headers?.['x-vgh-mobile'] !== '1') {
+    throw new HttpException('bad_request', 400);
+  }
+};
 
 @ApiTags('Auth')
 @Controller('/auth')
 export class AuthController {
   constructor(
     private _authService: AuthService,
-    private _emailService: EmailService
+    private _emailService: EmailService,
+    private _mobileService: MobileService
   ) {}
 
   // what the sign-in logic needs to know about the request
@@ -242,6 +264,138 @@ export class AuthController {
     return {
       reset: !!reset,
     };
+  }
+
+  private setShowOrg(response: Response, organizationId: string) {
+    response.cookie('showorg', organizationId, {
+      domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+      ...(!process.env.NOT_SECURED
+        ? { secure: true, httpOnly: true, sameSite: 'lax' }
+        : {}),
+      expires: new Date(Date.now() + 1000 * 60 * 60 * 24 * 365),
+    });
+    if (process.env.NOT_SECURED) {
+      response.header('showorg', organizationId);
+    }
+  }
+
+  // Starts the session for a redeemed hand-off and puts the person back in the
+  // workspace they were in (only if they are still a member). False if the
+  // account may not sign in.
+  private async startHandoffSession(
+    req: Request,
+    response: Response,
+    ip: string,
+    userAgent: string,
+    who: { userId: string; organizationId: string | null }
+  ) {
+    const session = await this._authService.startMobileSession(
+      who.userId,
+      this.meta(req, ip, userAgent)
+    );
+    if (!session?.jwt) {
+      return false;
+    }
+    this.finish(response, session as LoginOutcome);
+    const org = await this._mobileService.workspaceIfMember(
+      who.userId,
+      who.organizationId
+    );
+    if (org) {
+      this.setShowOrg(response, org);
+    }
+    return true;
+  }
+
+  // Native app hand-off "login" (phone's browser to the app), public: trades a
+  // one-time code plus the app's PKCE verifier for a normal login session.
+  // POST with a JSON body only (never a link that signs a browser in), and
+  // only with the x-vgh-mobile header (forces a CORS preflight cross-site).
+  // A wrong verifier burns the code; a "connect" code is refused here.
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 30, ttl: 900000 } })
+  @Post('/mobile/redeem')
+  async mobileRedeem(
+    @Req() req: Request,
+    @Body('code') code: string,
+    @Body('verifier') verifier: string,
+    @Res({ passthrough: true }) response: Response,
+    @ClientIp() ip: string,
+    @UserAgent() userAgent: string
+  ) {
+    requireMobileJson(req);
+    response.setHeader('Cache-Control', 'no-store');
+    let ok = false;
+    try {
+      const who = await this._mobileService.redeemLogin(code, verifier);
+      ok =
+        !!who &&
+        (await this.startHandoffSession(req, response, ip, userAgent, who));
+    } catch (e) {
+      ok = false;
+    }
+    if (!ok) {
+      throw new HttpException('invalid_or_expired', 404);
+    }
+    // a normal sign-in is not part of a browser hand-off: no stale marker
+    clearMobileMarker(response);
+    return { ok: true };
+  }
+
+  // Native app hand-off "connect" (app to the phone's browser), public. The web
+  // page /mobile/continue first asks who the code signs in (peek, nothing is
+  // consumed), and only a tap on Continue consumes it.
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 30, ttl: 900000 } })
+  @Post('/mobile/peek')
+  async mobilePeek(
+    @Req() req: Request,
+    @Body('code') code: string,
+    @Res({ passthrough: true }) response: Response
+  ) {
+    requireMobileJson(req);
+    response.setHeader('Cache-Control', 'no-store');
+    let found: { email: string; workspace: string } | null = null;
+    try {
+      found = await this._mobileService.peekConnect(code);
+    } catch (e) {
+      found = null;
+    }
+    if (!found) {
+      throw new HttpException('invalid_or_expired', 404);
+    }
+    return found;
+  }
+
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 30, ttl: 900000 } })
+  @Post('/mobile/continue')
+  async mobileContinue(
+    @Req() req: Request,
+    @Body('code') code: string,
+    @Body('next') next: string,
+    @Res({ passthrough: true }) response: Response,
+    @ClientIp() ip: string,
+    @UserAgent() userAgent: string
+  ) {
+    requireMobileJson(req);
+    response.setHeader('Cache-Control', 'no-store');
+    let ok = false;
+    try {
+      const who = await this._mobileService.continueConnect(code);
+      ok =
+        !!who &&
+        (await this.startHandoffSession(req, response, ip, userAgent, who));
+    } catch (e) {
+      ok = false;
+    }
+    if (!ok) {
+      throw new HttpException('invalid_or_expired', 404);
+    }
+    // the channel connect runs in this browser: when it finishes the web app
+    // sends the phone back to the app (see /mobile/return)
+    setMobileMarker(response, 'connect');
+    return { next: safeNextPath(next) };
   }
 
   @Get('/oauth-mobile-callback')

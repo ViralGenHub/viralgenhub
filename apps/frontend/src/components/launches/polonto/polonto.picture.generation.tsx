@@ -1,5 +1,6 @@
 'use client';
 
+import { isNativeAppRuntime } from '@gitroom/frontend/components/mobile/native.app';
 import React, { useCallback } from 'react';
 import { observer } from 'mobx-react-lite';
 import { InputGroup } from '@blueprintjs/core';
@@ -37,6 +38,10 @@ const GenerateTab = observer(({ store }: any) => {
 
   const handleGenerate = async () => {
     if (data?.credits <= 0) {
+      if (isNativeAppRuntime()) {
+        toast.show('Your plan is managed on the web.', 'warning');
+        return;
+      }
       window.open('/billing', '_blank');
       return;
     }

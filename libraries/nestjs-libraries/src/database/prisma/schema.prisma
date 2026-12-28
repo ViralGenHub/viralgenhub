@@ -142,6 +142,8 @@ model User {
   twoFactorLockedUntil    DateTime?
   passkeys                UserPasskey[]
   sessions                UserSession[]
+  devices                 UserDevice[]
+  mobileHandoffs          MobileHandoff[]
   webauthnChallenges      WebAuthnChallenge[]
   comments              Comments[]
   items                 ItemUser[]
@@ -2264,4 +2266,41 @@ model PageTidyAction {
   createdAt      DateTime @default(now())
 
   @@index([organizationId, integrationId, createdAt])
+}
+
+// Native app: a phone that gets push notifications (Expo push token).
+model UserDevice {
+  id         String   @id @default(uuid())
+  userId     String
+  token      String   @unique
+  platform   String
+  deviceName String?
+  appVersion String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  lastSeenAt DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, lastSeenAt])
+}
+
+// Native app: one-time code that moves a signed-in session between the phone's
+// browser and the app. Only the sha256 of the code is stored.
+model MobileHandoff {
+  id        String    @id @default(uuid())
+  userId    String
+  codeHash  String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  // "login" (browser to app, needs the PKCE verifier) or "connect" (app to browser)
+  purpose        String  @default("login")
+  // login only: base64url(sha256(verifier)) the app made up
+  challenge      String?
+  // the workspace the caller was in, restored with the showorg cookie
+  organizationId String?
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([userId])
 }

@@ -6,6 +6,11 @@ import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { areYouSure } from '@gitroom/frontend/components/layout/new-modal';
 import { useReturnUrl } from '@gitroom/frontend/app/(app)/auth/return.url.component';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
+import {
+  clearMobileMarker,
+  isNativeAppRuntime,
+  readMobileMarker,
+} from '@gitroom/frontend/components/mobile/native.app';
 import { requestStepUp } from '@gitroom/frontend/components/security/step.up.modal';
 export default function LayoutContext(params: { children: ReactNode }) {
   if (params?.children) {
@@ -63,6 +68,21 @@ function LayoutContextInner(params: { children: ReactNode }) {
       const reloadOrOnboarding =
         response?.headers?.get('reload') ||
         response?.headers?.get('onboarding');
+      // the native app opened this sign-in in the phone's browser: when it is
+      // done, hand the session back to the app
+      if (
+        reloadOrOnboarding &&
+        !isNativeAppRuntime() &&
+        readMobileMarker() === 'login'
+      ) {
+        window.location.href = '/mobile/return';
+        return true;
+      }
+      // a normal sign-in that is not part of a mobile hand-off must not leave a
+      // marker behind (it would send a later sign-in to the app)
+      if (reloadOrOnboarding && readMobileMarker()) {
+        clearMobileMarker();
+      }
       if (reloadOrOnboarding) {
         const getAndClear = returnUrl.getAndClear();
         if (getAndClear) {
@@ -89,6 +109,26 @@ function LayoutContextInner(params: { children: ReactNode }) {
           setCookie('impersonate', '', -10);
         }
         window.location.href = '/';
+      }
+      // inside the native app there is no purchase or upgrade path
+      if (
+        (response.status === 406 || response.status === 402) &&
+        isNativeAppRuntime()
+      ) {
+        const { message = '' } = await response
+          .clone()
+          .json()
+          .catch(() => ({}));
+        areYouSure({
+          title: 'Plan limit reached',
+          description: `${String(message).replace(
+            /\s*Please upgrade.*$/,
+            ''
+          )} Your plan is managed on the web.`.trim(),
+          approveLabel: 'OK',
+          onlyApprove: true,
+        });
+        return true;
       }
       if (response.status === 406) {
         if (

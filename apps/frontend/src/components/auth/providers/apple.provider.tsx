@@ -2,11 +2,16 @@
 
 import { useCallback } from 'react';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
+import { postToApp } from '@gitroom/frontend/components/mobile/native.app';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 export const AppleProvider = () => {
   const fetch = useFetch();
   const t = useT();
   const gotoLogin = useCallback(async () => {
+    // inside the native app the sign-in runs in the phone's own browser
+    if (postToApp({ type: 'oauth-login', provider: 'APPLE' })) {
+      return;
+    }
     const link = await (await fetch('/auth/oauth/APPLE')).text();
     window.location.href = link;
   }, []);
