@@ -9,6 +9,10 @@ jest.mock('@gitroom/nestjs-libraries/database/prisma/comments/comment.auto.servi
   CommentAutoService: class {},
 }));
 
+jest.mock('@gitroom/nestjs-libraries/database/prisma/ai-spend/ai.spend.service', () => ({
+  AiSpendService: class {},
+}));
+
 import { CommentsController } from './comments.controller';
 
 const make = () => {
@@ -22,8 +26,9 @@ const make = () => {
     status: jest.fn(),
     setChannel: jest.fn(),
     offAll: jest.fn(),
+    monthSummary: jest.fn(),
   };
-  return { service, controller: new CommentsController(service, service, service) };
+  return { service, controller: new CommentsController(service, service, service, service) };
 };
 const org = (tier?: string): any => ({
   id: 'o1',
@@ -55,6 +60,7 @@ describe('CommentsController', () => {
     () => c.autoStatus(o),
     () => c.setAuto(o, { integrationId: 'i', enabled: false }),
     () => c.autoOff(o),
+    () => c.usage(o),
   ];
 
   it.each([undefined, 'FREE', 'STANDARD', 'TEAM', 'PRO'])(
@@ -87,5 +93,10 @@ describe('CommentsController', () => {
     expect(service.reply).toHaveBeenCalledWith('o1', 'u1', 'k', 't', undefined);
     expect(service.sync).toHaveBeenCalledWith('o1', 'i');
     expect(service.suggest).toHaveBeenCalledWith('o1', 'k', 5000);
+    expect(service.monthSummary).toHaveBeenCalledWith(
+      'o1',
+      ['comment_sort', 'comment_draft'],
+      'comment_draft'
+    );
   });
 });

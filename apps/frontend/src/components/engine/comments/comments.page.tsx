@@ -9,6 +9,8 @@ import {
   useInbox,
   useJsonRequest,
 } from '@gitroom/frontend/components/engine/comments/use.comments';
+import { BrandVoicePanel } from '@gitroom/frontend/components/engine/brand-voice/brand.voice.panel';
+import { SpendLine } from '@gitroom/frontend/components/engine/comments/spend.line';
 import { AutoPanel } from '@gitroom/frontend/components/engine/comments/auto.panel';
 import { ThreadCard } from '@gitroom/frontend/components/engine/comments/thread.card';
 
@@ -99,6 +101,8 @@ const Inbox: FC = () => {
         </button>
       </div>
       {!!message && <div className="text-[13px] text-red-400">{message}</div>}
+      <SpendLine />
+      <BrandVoicePanel />
       {canAuto && <AutoPanel />}
       {isLoading && <LoadingComponent />}
       {data && !data.threads.length && (
