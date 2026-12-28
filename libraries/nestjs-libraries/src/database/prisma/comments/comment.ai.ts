@@ -24,6 +24,7 @@ export const suggestionSchema = z.object({
   answered_by_other_viewer: z.boolean(),
   answerable_from_post: z.boolean(),
   translation: z.string().nullable(),
+  language: z.string().nullable(),
   reply: z.string().nullable(),
 });
 
@@ -51,6 +52,7 @@ category: question, thanks, criticism, sensitive (faith, politics, health, money
 answered_by_other_viewer: true if another viewer's reply already answers the target well.
 answerable_from_post: true only if the post text alone answers the target.
 translation: an English translation of the target if it is not in English, otherwise null.
+language: the ISO 639-1 code of the language the target comment is written in ("en" for English, even when the letters spell another language: "Como se llama esto?" is "es"), or null if you cannot tell.
 reply: null when the category is sensitive or spam, or when no reply is better than a reply.`;
 
 export const suggestionMessages = (input: SuggestionInput) => [
@@ -96,6 +98,52 @@ const ASK_PERSONAL =
 const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/;
 const NUMBER = /\d+(?:[.,]\d+)*/g;
 
+const TLD =
+  'com|net|org|io|ng|ru|online|live|info|biz|xyz|top|link|ly|me|app|site|shop|click|co|uk|tv|gg|cc|ai';
+// word.tld of any ending, and the usual ways of writing around the dot
+const DOMAIN = [
+  /[\p{L}\p{N}-]\.\p{L}{2,}/u,
+  /[[({<]\s*(\.|dot|d0t)\s*[\])}>]/i,
+  new RegExp(`(?<![\\p{L}])(dot|d0t)[\\s_-]*(${TLD})(?![\\p{L}])`, 'iu'),
+  new RegExp(`[\\p{L}\\p{N}]\\s+\\.\\s*(${TLD})(?![\\p{L}])`, 'iu'),
+];
+// name_like_this is an account name, not a word
+const HANDLE = /@|[\p{L}\p{N}]_[\p{L}\p{N}]/u;
+
+const plain = (text: string) =>
+  text.normalize('NFKC').replace(/[。｡]/g, '.').replace(/[’‘]/g, "'");
+
+const stem = (word: string) =>
+  word
+    .replace(/'s$/, '')
+    .replace(/(?<=\p{L}{3})ies$/u, 'y')
+    .replace(/(?<=\p{L}{3})(ing|ed|es|s|e)$/u, '');
+
+const stems = (text: string) =>
+  (plain(text).toLowerCase().match(/[\p{L}']+/gu) || []).map(stem);
+
+// Words an automatic reply may use without the post saying them: grammar and
+// plain courtesy. Nothing that names, affirms or asks for something.
+const FREE_WORDS = new Set(
+  stems(
+    `a an the and or but so of to in on at by for from with as is are was were be been being am it it's its
+     this that that's these those there here they them their we we're us our you you're your i i'm all any
+     each both one ones more some such than then too very just also only have has had do does did can could
+     will would may might what which who how why when where if about into over out up
+     thank thanks glad enjoy happy love appreciate great nice kind welcome good question post says said
+     above lot really much pleasure hear see watching watched reading comment words`
+  )
+);
+const NEGATION = /\b(no|not|never|none|nothing|nobody|cannot)\b|n't\b/i;
+
+const unsupported = (reply: string, post: string) => {
+  const known = new Set(stems(post));
+  return (
+    stems(reply).some((w) => !known.has(w) && !FREE_WORDS.has(w)) ||
+    (NEGATION.test(plain(reply)) && !NEGATION.test(plain(post)))
+  );
+};
+
 const words = (text: string) =>
   new Set(text.toLowerCase().match(/[\p{L}\p{N}']+/gu) || []);
 
@@ -109,10 +157,11 @@ export const tooSimilar = (a: string, b: string) => {
   return shared / (x.size + y.size - shared) >= 0.8;
 };
 
-// Empty list = usable.
+// Empty list = usable. `postOnly` is set for automatic sends: figures and
+// substance must then come from our post, never from a viewer's comment.
 export const replyProblems = (
   reply: string | null | undefined,
-  context: { known: string; recentReplies: string[] }
+  context: { known: string; recentReplies: string[]; postOnly?: string }
 ): string[] => {
   const d = (reply || '').trim();
   if (!d) {
@@ -120,11 +169,15 @@ export const replyProblems = (
   }
   const bad: string[] = [];
   const check = (failed: boolean, why: string) => failed && bad.push(why);
-  const numbers = new Set(context.known.match(NUMBER) || []);
+  const auto = context.postOnly !== undefined;
+  const numbers = new Set(
+    (auto ? context.postOnly! : context.known).match(NUMBER) || []
+  );
   check(d.length > MAX_SUGGESTION_LENGTH, 'too long');
   check(URL_RE.test(d), 'contains a link');
-  check(EMAIL_RE.test(d) || PHONE_RE.test(d), 'contains contact details');
-  check(d.includes('@'), 'mentions an account');
+  check(DOMAIN.some((rx) => rx.test(plain(d))), 'contains a web address');
+  check(EMAIL_RE.test(d) || PHONE_RE.test(plain(d)), 'contains contact details');
+  check(HANDLE.test(plain(d)), 'mentions an account');
   check(d.includes('#'), 'contains a hashtag');
   check(/[<>]/.test(d), 'contains markup');
   check(HIDDEN.test(d), 'contains hidden characters');
@@ -141,6 +194,7 @@ export const replyProblems = (
     (d.match(NUMBER) || []).some((n) => !numbers.has(n)),
     'states figures that are not in the post or thread'
   );
+  check(auto && unsupported(d, context.postOnly!), 'says more than the post does');
   check(
     context.recentReplies.some((r) => tooSimilar(r, d)),
     'repeats an earlier reply'

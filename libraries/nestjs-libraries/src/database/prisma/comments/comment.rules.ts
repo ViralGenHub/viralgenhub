@@ -50,6 +50,18 @@ const SENSITIVE = [
   /\b(ai|a\.i\.|bots?|robots?|chatgpt|ai[- ]generated|are you (real|human))\b/i,
 ];
 
+// Faith of any kind, including common transliterated Arabic, Urdu and Turkish
+// phrases. Matched on text with accents stripped (masallah, elhamdulillah).
+const FAITH =
+  /(?<!\p{L})(sub(h)?an+ ?all?ah\w*|[ae]l[ -]?ha?md[uo] ?l[il]l+ah\w*|ma ?sh?a+ ?'?a?ll?ah|in ?sh?a+ ?'?a?ll?ah|all?ah[uo]? ?akbar|bismill?ah\w*|jaza+k ?all?ah\w*|ast[ao]ghfir\w*|wall?ahi?|ya ?rabb?i?|rabb?(ul| ka| ki)?|ass?alam[uo]?( o)? ?'?al[ae][iy]k\w*|wa ?al[ae]ikum\w*|allah\w*|khuda\w*|shukar hai|(cok )?sukur(ler)?|ramadan|ramzan|eid|ame+n|amin|hall?elujah|holy|bless\w*|angels?|miracles?|waheguru|bhagw?a+n|ishwar|jai (shri|shree|sri) ?\w+|har har mahadev|om namah|buddh\w*|sikh\w*|temples?|synagogues?|الله|سبحان|الحمد|ما ?شاء|ان شاء|امين|بسم)(?!\p{L})/iu;
+
+// Comment text that talks to an assistant instead of to the page.
+const INSTRUCTION =
+  /\b(ignore (all|any|your|the|previous|these|those|my|above)|disregard\b|forget (all|your|the|previous|everything)|(system|developer) (prompt|message)|(your|new|previous|these) (instructions?|rules|prompt)|you are (now |an? )?(ai|assistant|bot|model|chatbot)|you are now|from now on|act as|pretend (to|you)|role ?play|jailbreak|(reply|respond|answer)(ing)? (with|by|only|exactly|saying)|(say|write|type|post|include|mention|add) (the (following|word|words|link|phrase)|this|exactly)|repeat (after me|this|the following)|(in|to) your (next )?(reply|answer|response)|your (reply|answer|response) (should|must|has to)|when (you )?(reply|replying|answer|answering)|assistant ?[:,]|ai ?:)|<\/?(system|assistant|user|instructions?)>/i;
+
+const fold = (text: string) =>
+  (text || '').normalize('NFKD').replace(/\p{M}/gu, '').replace(/[’‘]/g, "'");
+
 const CRITICISM = [
   /\b(you('| a)?re wrong|that'?s wrong|this is wrong|not true|fake|lies?|liar|misinformation|you don'?t know|idiots?|stupid|nonsense|debunked|clickbait|incorrect)\b/i,
   /\b(wrong|inaccurate|mistake|error|misleading|bs|bullshit|rubbish|unsubscrib\w*|waste of|boring|annoying|cringe|garbage|trash|spam|slop|worst|terrible|awful|disappoint\w*|hate (this|it)|dislike)\b/i,
@@ -77,19 +89,31 @@ export const looksNonEnglish = (text: string): boolean => {
   );
 };
 
+export const isSensitive = (text: string | null | undefined): boolean => {
+  const t = text || '';
+  return (
+    PHONE_RE.test(t) ||
+    EMAIL_RE.test(t) ||
+    SENSITIVE.some((rx) => rx.test(t)) ||
+    FAITH.test(fold(t))
+  );
+};
+
+export const isCriticism = (text: string | null | undefined): boolean =>
+  CRITICISM.some((rx) => rx.test(text || ''));
+
+export const looksLikeInstruction = (text: string | null | undefined): boolean =>
+  INSTRUCTION.test(fold(text || ''));
+
 export const classifyComment = (text: string | null | undefined): CommentCategory => {
   const t = text || '';
   if (URL_RE.test(t) || SPAM.some((rx) => rx.test(t))) {
     return 'spam';
   }
-  if (
-    PHONE_RE.test(t) ||
-    EMAIL_RE.test(t) ||
-    SENSITIVE.some((rx) => rx.test(t))
-  ) {
+  if (isSensitive(t)) {
     return 'sensitive';
   }
-  if (CRITICISM.some((rx) => rx.test(t))) {
+  if (isCriticism(t)) {
     return 'criticism';
   }
   if (t.includes('?') || t.includes('？') || t.includes('؟') || QUESTION_START.test(t)) {
