@@ -62,7 +62,7 @@ describe('what may back a reply', () => {
     const context = { known: post, post, facts, recentReplies: none };
     expect(replyProblems(reply, { ...context, postOnly: post }).length).toBeGreaterThan(0);
     if (facts.length) {
-      expect(replyProblems(reply, context)).toContain('is not backed by the post or any single fact');
+      expect(replyProblems(reply, context).join()).toMatch(/saved fact/);
     }
   });
 
@@ -74,6 +74,23 @@ describe('what may back a reply', () => {
     for (const reply of ['We do not ship to Ghana.', 'Saturn has 7 rings.', 'Saturn has 292 moons.']) {
       expect(replyProblems(reply, context)).toEqual([]);
     }
+  });
+
+  it('lets a draft for a person talk normally around the facts', () => {
+    const facts = ['Andromeda is a separate galaxy about 2.5 million light-years away.', 'No spacecraft has left our galaxy.'];
+    const c = { known: 'About 95% of the stars you see are close.', post: 'About 95% of the stars you see are close.', facts, recentReplies: none };
+    expect(replyProblems('Good eye! Andromeda sits about 2.5 million light-years off, far outside that circle.', c)).toEqual([]);
+    expect(replyProblems("You're right, no spacecraft has left our galaxy, so this one is a model.", c)).toEqual([]);
+    expect(replyProblems('A spacecraft has left our galaxy.', c)).toContain('contradicts a saved fact');
+    expect(replyProblems('The Moon is 2.5 miles wide.', c)).toContain('uses a figure from a saved fact for something else');
+    expect(replyProblems('Good eye! Andromeda sits far outside that circle.', { ...c, postOnly: c.post }).length).toBeGreaterThan(0);
+  });
+
+  it('reads the same figure in another notation, and no other', () => {
+    const c = { known: 'Within 2,000 light-years, 2.5 times.', recentReplies: none };
+    expect(replyProblems('Environ 2 000, ou 2,5 fois.', c)).toEqual([]);
+    expect(replyProblems('Environ 3 000.', c).length).toBeGreaterThan(0);
+    expect(replyProblems('Environ 25 fois.', c).length).toBeGreaterThan(0);
   });
 
   it('takes nothing from facts in automatic mode', () => {

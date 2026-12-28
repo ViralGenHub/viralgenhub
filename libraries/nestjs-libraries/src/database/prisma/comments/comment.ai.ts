@@ -78,6 +78,11 @@ Answer about the comment marked "target".
 - Write in the language of the target comment.
 - At most two short sentences, under ${MAX_SUGGESTION_LENGTH} characters, specific to what was said, worded differently from recent_replies.
 - Use only facts found in the post or the thread. Never guess a number, date or name.
+- Reply to this viewer's own point first. Repeat the post's headline, its figures or its notes about how it was made only when the target is about them.
+- A question of fact the material does not answer: set reply to null, so a person can answer it. Never fill the gap with an unrelated fact, and never say what the post does or does not cover.
+- A thought, a joke or a big open question: respond to the thought itself, warmly and in plain words, with no fact unless it truly fits.
+- If the target states something the material shows to be mistaken, say kindly what the material says; do not agree with the mistake.
+- Do not open by praising or grading the comment ("Great question", "Fair to ask", "Good thing to wonder about").
 - No links, hashtags or @mentions. Nothing to sell and no request to follow, subscribe or visit anything.
 - Never say or suggest that a person typed it, and never mention AI.
 - Do not argue. Do not ask for personal details.
@@ -178,6 +183,11 @@ const ASK_PERSONAL =
   /\b(where (are you|do you live|you from)|how old|(what|which) country|your (age|name|school|number|email|address|location|city|town))\b/i;
 const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/;
 const NUMBER = /\d+(?:[.,]\d+)*/g;
+// the same figure however it is written: 2,000 = 2 000 = 2.000, and 2,5 = 2.5
+const figures = (text: string): string[] =>
+  (text.replace(/(?<=\d)[ \u00a0\u202f](?=\d{3}(?!\d))/g, ',').match(NUMBER) || []).map((n) =>
+    n.replace(/[.,](?=\d{3}(?!\d))/g, '').replace(',', '.')
+  );
 
 const TLD =
   'com|net|org|io|ng|ru|online|live|info|biz|xyz|top|link|ly|me|app|site|shop|click|co|uk|tv|gg|cc|ai';
@@ -228,12 +238,42 @@ const supports = (reply: string, source: string) => {
     .filter((s) => negated(s) === negated(reply))
     .join(' ');
   const known = new Set(stems(backing));
-  const numbers = new Set(backing.match(NUMBER) || []);
+  const numbers = new Set(figures(backing));
   return (
     (!negated(reply) || !!backing) &&
     stems(reply).every((w) => known.has(w) || FREE_WORDS.has(w)) &&
-    (reply.match(NUMBER) || []).every((n) => numbers.has(n))
+    figures(reply).every((n) => numbers.has(n))
   );
+};
+
+const content = (text: string) => stems(text).filter((w) => !FREE_WORDS.has(w) && !NEGATION.test(w));
+
+// For a draft a person reads before it is sent: normal conversation is fine,
+// but it may not say the opposite of a saved fact.
+const contradicts = (reply: string, fact: string) =>
+  sentences(fact).some((f) => {
+    const wanted = content(f);
+    return (
+      !!wanted.length &&
+      sentences(reply).some((r) => {
+        const said = new Set(stems(r));
+        return negated(r) !== negated(f) && wanted.every((w) => said.has(w));
+      })
+    );
+  });
+
+// A figure that only a saved fact holds must stay with that fact's subject.
+const misplacedFigure = (reply: string, known: string, facts: string[]) => {
+  const given = new Set(figures(known));
+  const lines = facts.flatMap(sentences);
+  return sentences(reply).some((r) => {
+    const said = new Set(content(r));
+    return figures(r).some(
+      (n) =>
+        !given.has(n) &&
+        !lines.some((f) => figures(f).includes(n) && content(f).some((w) => said.has(w)))
+    );
+  });
 };
 
 const mentions = (reply: string, topic: string) => {
@@ -257,8 +297,8 @@ export const tooSimilar = (a: string, b: string) => {
 
 // Empty list = usable. `postOnly` is set for automatic sends: figures and
 // substance must then come from our post alone, never from a saved fact or a
-// viewer's comment. Otherwise, when facts were given to the drafter, the post
-// or one of those facts must back the whole reply.
+// viewer's comment. Otherwise a person reads the draft before it goes, so it may
+// talk normally, but not contradict a saved fact or misuse its figures.
 export const replyProblems = (
   reply: string | null | undefined,
   context: {
@@ -279,7 +319,7 @@ export const replyProblems = (
   const auto = context.postOnly !== undefined;
   const facts = auto ? [] : context.facts || [];
   const numbers = new Set(
-    (auto ? context.postOnly! : [context.known, ...facts].join(' ')).match(NUMBER) || []
+    figures(auto ? context.postOnly! : [context.known, ...facts].join(' '))
   );
   check(d.length > MAX_SUGGESTION_LENGTH, 'too long');
   check(URL_RE.test(d), 'contains a link');
@@ -299,14 +339,15 @@ export const replyProblems = (
   check(ASK_PERSONAL.test(d), 'asks for personal details');
   check(classifyComment(d) === 'sensitive', 'raises a sensitive topic');
   check(
-    (d.match(NUMBER) || []).some((n) => !numbers.has(n)),
+    figures(d).some((n) => !numbers.has(n)),
     'states figures that are not in the post or thread'
   );
   check(auto && !supports(d, context.postOnly!), 'says more than the post does');
   check(
-    !!facts.length && ![context.post || '', ...facts].some((source) => supports(d, source)),
-    'is not backed by the post or any single fact'
+    facts.some((fact) => contradicts(d, fact)),
+    'contradicts a saved fact'
   );
+  check(!!facts.length && misplacedFigure(d, context.known, facts), 'uses a figure from a saved fact for something else');
   check(
     (context.avoid || []).some((topic) => mentions(d, topic)),
     'raises a topic we avoid'
