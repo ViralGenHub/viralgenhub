@@ -28,6 +28,7 @@ import {
 const IDEA_TAG_COLOR = '#612bd3';
 const YOUTUBE_RETENTION_DAYS = 30;
 const PURGE_BATCH = 100;
+const PLATFORM_SCAN_PAGE = 200;
 const PURGED_TOPIC = 'Idea from a YouTube video';
 
 const escapeHtml = (s: string) =>
@@ -134,18 +135,50 @@ export class IdeaService {
       cursor: q.cursor,
       limit,
     };
-    const rows = await this._ideaRepository.list(orgId, filter);
     const platform = q.platform?.toLowerCase();
-    const ideas = platform
-      ? rows.filter((r) =>
+    if (platform) {
+      return this.listForPlatform(orgId, filter, platform);
+    }
+    const ideas = await this._ideaRepository.list(orgId, filter);
+    return {
+      ideas,
+      nextCursor: ideas.length === limit ? ideas[ideas.length - 1].id : null,
+    };
+  }
+
+  // targetPlatforms is a Json array the database cannot match ignoring case, so
+  // rows are read in pages until `limit` matching ideas (and one more, to know
+  // whether there is a next page) are found or the rows run out
+  private async listForPlatform(
+    orgId: string,
+    filter: IdeaListFilter,
+    platform: string
+  ) {
+    const found: IdeaRow[] = [];
+    let cursor = filter.cursor;
+    while (found.length <= filter.limit) {
+      const rows = await this._ideaRepository.list(orgId, {
+        ...filter,
+        cursor,
+        limit: PLATFORM_SCAN_PAGE,
+      });
+      found.push(
+        ...rows.filter((r) =>
           ((r.targetPlatforms as any[]) || []).some(
             (t) => String(t?.platform || '').toLowerCase() === platform
           )
         )
-      : rows;
+      );
+      if (rows.length < PLATFORM_SCAN_PAGE) {
+        break;
+      }
+      cursor = rows[rows.length - 1].id;
+    }
+    const ideas = found.slice(0, filter.limit);
     return {
       ideas,
-      nextCursor: rows.length === limit ? rows[rows.length - 1].id : null,
+      nextCursor:
+        found.length > filter.limit ? ideas[ideas.length - 1].id : null,
     };
   }
 

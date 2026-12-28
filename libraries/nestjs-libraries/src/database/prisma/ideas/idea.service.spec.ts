@@ -47,8 +47,11 @@ const makeRepo = () => {
       Object.assign(row, d);
       return 1;
     },
-    list: async (org: string) =>
-      ideas.filter((i) => i.organizationId === org && !i.deletedAt),
+    list: async (org: string, f: any) => {
+      const all = ideas.filter((i) => i.organizationId === org && !i.deletedAt);
+      const from = f.cursor ? all.findIndex((i) => i.id === f.cursor) + 1 : 0;
+      return all.slice(from, from + f.limit);
+    },
     listForSync: async (org: string) =>
       ideas.filter(
         (i) =>
@@ -573,5 +576,43 @@ describe('IdeaService.purgeStaleIdeas (YouTube 30-day rule)', () => {
       expect(i.lastSyncedAt.getTime()).not.toBe(daysAgo(31).getTime());
     }
     expect(repo.ideas[1].status).toBe('APPROVED');
+  });
+});
+
+describe('IdeaService.list platform filter', () => {
+  // 450 ideas; every third one targets Instagram (150), written in mixed case
+  const seeded = () => {
+    const { repo, service } = make();
+    for (let n = 0; n < 450; n++) {
+      seedIdea(repo, {
+        id: `p${n}`,
+        targetPlatforms: [{ platform: n % 3 === 2 ? 'InstaGram' : 'tiktok' }],
+      });
+    }
+    return service;
+  };
+
+  it('counts the limit in matching ideas and follows the cursor to the end', async () => {
+    const service = seeded();
+    const first = await service.list('orgA', { platform: 'instagram' } as any);
+    expect(first.ideas).toHaveLength(100);
+    expect(first.ideas[99].id).toBe('p299');
+    expect(first.nextCursor).toBe('p299');
+    const second = await service.list('orgA', {
+      platform: 'INSTAGRAM',
+      cursor: first.nextCursor,
+    } as any);
+    expect(second.ideas).toHaveLength(50);
+    expect(second.ideas[0].id).toBe('p302');
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it('has no next page when the matches end exactly on the limit', async () => {
+    const res = await seeded().list('orgA', {
+      platform: 'instagram',
+      limit: 150,
+    } as any);
+    expect(res.ideas).toHaveLength(150);
+    expect(res.nextCursor).toBeNull();
   });
 });
