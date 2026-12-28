@@ -11,6 +11,7 @@ import {
   Res,
 } from '@nestjs/common';
 import { engineUiForSelf } from '@gitroom/nestjs-libraries/services/engine.features';
+import { companionUiForSelf } from '@gitroom/nestjs-libraries/services/companion.features';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { sign } from 'jsonwebtoken';
 import { Organization, User } from '@prisma/client';
@@ -182,6 +183,7 @@ export class UsersController {
       engineUi: {
         overview: await this._overviewService.canView(user, organization?.id),
         ...engineUiForSelf(organization as any, user),
+        ...companionUiForSelf(organization as any),
       },
       publicApi:
         // @ts-ignore

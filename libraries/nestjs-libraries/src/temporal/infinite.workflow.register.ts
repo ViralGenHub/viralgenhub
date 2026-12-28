@@ -47,6 +47,16 @@ export class InfiniteWorkflowRegister implements OnModuleInit {
       } catch (err) {}
     }
 
+    // Comments: deletes stored comment text after 30 days. Always started.
+    try {
+      await this._temporalService.client
+        ?.getRawClient()
+        ?.workflow?.start('commentsSweepWorkflowV100', {
+          workflowId: 'comments-sweep',
+          taskQueue: 'main',
+        });
+    } catch (err) {}
+
     // Results: the outcome sweeper (1 h / 24 h / 72 h / 7 d numbers per
     // published post). Off unless OUTCOMES_SWEEP=on; it only reads the
     // organizations in ENGINE_UI_ORGS. Fixed id: one run only.

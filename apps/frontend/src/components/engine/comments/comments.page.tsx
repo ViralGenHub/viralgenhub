@@ -1,0 +1,115 @@
+'use client';
+
+import { FC, useState } from 'react';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { useUser } from '@gitroom/frontend/components/layout/user.context';
+import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
+import {
+  useCommentChannels,
+  useInbox,
+  useJsonRequest,
+} from '@gitroom/frontend/components/engine/comments/use.comments';
+import { ThreadCard } from '@gitroom/frontend/components/engine/comments/thread.card';
+
+const CATEGORIES = [
+  'question',
+  'thanks',
+  'criticism',
+  'sensitive',
+  'spam',
+  'other',
+];
+const field =
+  'h-[36px] rounded-[8px] border border-newTableBorder bg-newBgColor px-[10px] text-[14px]';
+
+export const CommentsPage: FC = () => {
+  const user = useUser();
+  // the server enforces the plan; this only avoids drawing an empty screen
+  if (!user?.engineUi?.comments) {
+    return null;
+  }
+  return <Inbox />;
+};
+
+const Inbox: FC = () => {
+  const t = useT();
+  const request = useJsonRequest();
+  const [integrationId, setIntegrationId] = useState('');
+  const [category, setCategory] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const { data: channels } = useCommentChannels();
+  const { data, isLoading, mutate } = useInbox(integrationId, category);
+
+  const sync = async () => {
+    setBusy(true);
+    setMessage('');
+    try {
+      for (const channel of channels || []) {
+        if (integrationId && channel.id !== integrationId) {
+          continue;
+        }
+        const res = await request('/comments/sync', {
+          integrationId: channel.id,
+        });
+        if (res.reason === 'platform_error' || res.warning) {
+          setMessage(`${channel.name}: ${res.message || res.warning}`);
+        }
+      }
+      await mutate();
+    } catch (e) {
+      setMessage((e as Error).message);
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="flex flex-col gap-[12px]">
+      <div className="flex gap-[8px] flex-wrap items-center">
+        <select
+          className={field}
+          value={integrationId}
+          onChange={(e) => setIntegrationId(e.target.value)}
+        >
+          <option value="">{t('comments_all_channels', 'All channels')}</option>
+          {(channels || []).map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <select
+          className={field}
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+        >
+          <option value="">{t('comments_all_kinds', 'All kinds')}</option>
+          {CATEGORIES.map((c) => (
+            <option key={c} value={c}>
+              {t(`comments_cat_${c}`, c)}
+            </option>
+          ))}
+        </select>
+        <button className={field} disabled={busy} onClick={sync}>
+          {busy
+            ? t('comments_checking', 'Checking…')
+            : t('comments_check', 'Check for new comments')}
+        </button>
+      </div>
+      {!!message && <div className="text-[13px] text-red-400">{message}</div>}
+      {isLoading && <LoadingComponent />}
+      {data && !data.threads.length && (
+        <div className="text-textColor/70">
+          {t('comments_empty', 'No comments from the last 30 days.')}
+        </div>
+      )}
+      {data?.threads.map((thread) => (
+        <ThreadCard
+          key={`${thread.channel.id}:${thread.threadId}`}
+          thread={thread}
+          refresh={mutate}
+        />
+      ))}
+    </div>
+  );
+};

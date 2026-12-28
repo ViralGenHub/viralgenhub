@@ -33,6 +33,11 @@ export const UserContext = createContext<
         graceEndsAt: string | null;
       };
       engineUi?: {
+        comments?: boolean;
+        suggestions?: boolean;
+        commentAuto?: boolean;
+        audienceFit?: boolean;
+        pageTidy?: boolean;
         overview: boolean;
         ideas: boolean;
         results: boolean;

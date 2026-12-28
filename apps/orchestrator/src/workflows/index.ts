@@ -22,3 +22,4 @@ export * from './clipping.workflow';
 export * from './account.purge.workflow';
 export * from './media.retention.workflow';
 export * from './outcomes.workflow.v1.0.0';
+export * from './comments.workflow.v1.0.0';

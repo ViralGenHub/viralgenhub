@@ -149,6 +149,29 @@ export const useMenuItem = () => {
       locked: !user?.engineUi?.ideas && !!user?.engineUi?.locked?.ideas,
     },
     {
+      name: t('comments', 'Comments'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="20"
+          height="21"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <path
+            d="M4 5h16v11H9l-5 4V5Z"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+      path: '/comments',
+      // only sent by the server to plans that have it; never shown locked
+      hide: !user?.engineUi?.comments,
+    },
+    {
       name: t('media', 'Media'),
       icon: (
         <svg

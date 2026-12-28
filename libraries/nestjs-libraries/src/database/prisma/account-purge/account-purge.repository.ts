@@ -106,6 +106,12 @@ export class AccountPurgeRepository {
             OR: [{ postId: { in: postIds } }, { tag: { orgId } }],
           },
         });
+        await tx.commentItem.deleteMany({
+          where: { organizationId: orgId },
+        });
+        await tx.commentSend.deleteMany({
+          where: { organizationId: orgId },
+        });
         await tx.postOutcome.deleteMany({
           where: {
             OR: [{ organizationId: orgId }, { postId: { in: postIds } }],

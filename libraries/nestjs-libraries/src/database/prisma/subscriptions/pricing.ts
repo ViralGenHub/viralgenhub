@@ -25,6 +25,14 @@ export interface PricingInnerInterface {
   engine_results?: boolean;
   engine_brand?: boolean;
   engine_overview?: boolean;
+  // Comments, audience fit and page tidy-up: In-house only while we prove them.
+  // Read by services/companion.features.ts in every mode; no staff override.
+  engine_comments?: boolean;
+  engine_comment_suggestions?: boolean;
+  engine_comment_auto?: boolean;
+  engine_audience_fit?: boolean;
+  engine_page_tidy?: boolean;
+  comment_suggestions_per_month?: number;
 }
 export interface PricingInterface {
   [key: string]: PricingInnerInterface;
@@ -76,6 +84,12 @@ export const pricing: PricingInterface = {
     engine_results: false,
     engine_brand: false,
     engine_overview: false,
+    engine_comments: false,
+    engine_comment_suggestions: false,
+    engine_comment_auto: false,
+    engine_audience_fit: false,
+    engine_page_tidy: false,
+    comment_suggestions_per_month: 0,
     generate_videos: 0,
     clipping_minutes: 0,
   },
@@ -101,6 +115,12 @@ export const pricing: PricingInterface = {
     engine_results: true,
     engine_brand: true,
     engine_overview: false,
+    engine_comments: false,
+    engine_comment_suggestions: false,
+    engine_comment_auto: false,
+    engine_audience_fit: false,
+    engine_page_tidy: false,
+    comment_suggestions_per_month: 0,
     generate_videos: 0,
     clipping_minutes: 0,
   },
@@ -126,6 +146,12 @@ export const pricing: PricingInterface = {
     engine_results: true,
     engine_brand: true,
     engine_overview: true,
+    engine_comments: false,
+    engine_comment_suggestions: false,
+    engine_comment_auto: false,
+    engine_audience_fit: false,
+    engine_page_tidy: false,
+    comment_suggestions_per_month: 0,
     generate_videos: 0,
     clipping_minutes: 0,
   },
@@ -151,6 +177,12 @@ export const pricing: PricingInterface = {
     engine_results: true,
     engine_brand: true,
     engine_overview: true,
+    engine_comments: false,
+    engine_comment_suggestions: false,
+    engine_comment_auto: false,
+    engine_audience_fit: false,
+    engine_page_tidy: false,
+    comment_suggestions_per_month: 0,
     generate_videos: 30,
     clipping_minutes: 300,
   },
@@ -176,6 +208,12 @@ export const pricing: PricingInterface = {
     engine_results: true,
     engine_brand: true,
     engine_overview: true,
+    engine_comments: true,
+    engine_comment_suggestions: true,
+    engine_comment_auto: true,
+    engine_audience_fit: true,
+    engine_page_tidy: true,
+    comment_suggestions_per_month: 5000,
     generate_videos: 0,
     clipping_minutes: 0,
   },

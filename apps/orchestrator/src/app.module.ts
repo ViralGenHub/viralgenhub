@@ -11,6 +11,7 @@ import { ClippingActivity } from '@gitroom/orchestrator/activities/clipping.acti
 import { AccountPurgeActivity } from '@gitroom/orchestrator/activities/account.purge.activity';
 import { MediaRetentionActivity } from '@gitroom/orchestrator/activities/media.retention.activity';
 import { OutcomesActivity } from '@gitroom/orchestrator/activities/outcomes.activity';
+import { CommentsActivity } from '@gitroom/orchestrator/activities/comments.activity';
 import { VideoModule } from '@gitroom/nestjs-libraries/videos/video.module';
 import { HealthController } from '@gitroom/orchestrator/health.controller';
 
@@ -25,6 +26,7 @@ const activities = [
   AccountPurgeActivity,
   MediaRetentionActivity,
   OutcomesActivity,
+  CommentsActivity,
 ];
 @Module({
   imports: [

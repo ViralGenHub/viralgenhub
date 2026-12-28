@@ -1,0 +1,25 @@
+import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { COMMENT_CATEGORIES } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.rules';
+
+export class GetCommentsDto {
+  @IsOptional()
+  @IsString()
+  integrationId?: string;
+
+  @IsOptional()
+  @IsIn(COMMENT_CATEGORIES)
+  category?: string;
+}
+
+export class SyncCommentsDto {
+  @IsString()
+  @MaxLength(100)
+  integrationId: string;
+}
+
+export class ReplyCommentDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(1000)
+  text: string;
+}

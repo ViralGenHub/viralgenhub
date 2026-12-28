@@ -2174,3 +2174,53 @@ model Hook {
   @@unique([organizationId, externalId])
   @@index([organizationId, category])
 }
+
+// Comments on the workspace's own posts (In-house only). No foreign keys on
+// purpose: rows are short-lived (deleted 30 days after the comment was written)
+// and every query filters on organizationId.
+model CommentItem {
+  id             String    @id @default(uuid())
+  organizationId String
+  integrationId  String
+  postId         String
+  externalId     String
+  threadId       String
+  authorKey      String?
+  authorName     String?
+  text           String?
+  isOurs         Boolean   @default(false)
+  category       String    @default("other")
+  liked          Boolean   @default(false)
+  commentedAt    DateTime
+  translation    String?
+  suggestion     String?
+  suggestionNote String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([integrationId, externalId])
+  @@index([organizationId, commentedAt])
+  @@index([organizationId, postId])
+  @@index([commentedAt])
+}
+
+// Every reply or like sent from the inbox or automatically.
+model CommentSend {
+  id             String   @id @default(uuid())
+  organizationId String
+  integrationId  String
+  postId         String
+  targetId       String
+  authorKey      String?
+  kind           String
+  mode           String
+  status         String
+  error          String?
+  text           String?
+  userId         String?
+  dedupeKey      String?  @unique
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([integrationId, createdAt])
+}

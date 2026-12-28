@@ -1,0 +1,68 @@
+import { Body, Controller, Get, HttpException, Param, Post, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import { Organization, User } from '@prisma/client';
+import { GetOrgFromRequest } from '@gitroom/nestjs-libraries/user/org.from.request';
+import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
+import { CommentsService } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.service';
+import {
+  CompanionFeature,
+  isCompanionEnabled,
+} from '@gitroom/nestjs-libraries/services/companion.features';
+import {
+  GetCommentsDto,
+  ReplyCommentDto,
+  SyncCommentsDto,
+} from '@gitroom/nestjs-libraries/dtos/comments.dto';
+
+// Comments on the workspace's own published posts. The organization always
+// comes from the session; the plan is checked on every route.
+@ApiTags('Comments')
+@Controller('/comments')
+export class CommentsController {
+  constructor(private _commentsService: CommentsService) {}
+
+  private guard(org: Organization, feature: CompanionFeature = 'comments') {
+    if (!isCompanionEnabled(feature, org as any)) {
+      throw new HttpException({ code: 'feature_off' }, 403);
+    }
+  }
+
+  @Get('/channels')
+  channels(@GetOrgFromRequest() org: Organization) {
+    this.guard(org);
+    return this._commentsService.channels(org.id);
+  }
+
+  @Get('/')
+  inbox(@GetOrgFromRequest() org: Organization, @Query() query: GetCommentsDto) {
+    this.guard(org);
+    return this._commentsService.inbox(org.id, query);
+  }
+
+  @Post('/sync')
+  sync(@GetOrgFromRequest() org: Organization, @Body() body: SyncCommentsDto) {
+    this.guard(org);
+    return this._commentsService.sync(org.id, body.integrationId);
+  }
+
+  @Post('/:id/reply')
+  reply(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: ReplyCommentDto
+  ) {
+    this.guard(org);
+    return this._commentsService.reply(org.id, user.id, id, body.text);
+  }
+
+  @Post('/:id/like')
+  like(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string
+  ) {
+    this.guard(org);
+    return this._commentsService.like(org.id, user.id, id);
+  }
+}
