@@ -56,6 +56,8 @@ export class IntegrationService {
     const data = await this._autopostsRepository.getAutoposts(orgId);
 
     for (const item of data.filter((f) => f.active)) {
+      // off on screen too, so it can be switched on again after an upgrade
+      await this._autopostsRepository.changeActive(orgId, item.id, false);
       try {
         await this._temporalService.terminateWorkflow(`autopost-${item.id}`);
       } catch (err) {}

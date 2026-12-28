@@ -73,8 +73,8 @@ export const Autopost: FC = () => {
       <h3 className="text-[20px]">{t('autopost', 'Autopost')}</h3>
       <div className="text-customColor18 mt-[4px]">
         {t(
-          'autopost_can_automatically_posts_your_rss_new_items_to_social_media',
-          'Autopost can automatically posts your RSS new items to social media'
+          'autopost_makes_drafts_from_new_rss_items',
+          'Autopost makes a draft from each new item in your RSS feed. Nothing is published until you schedule it.'
         )}
       </div>
       <div className="my-[16px] mt-[16px] bg-sixth border-fifth items-center border rounded-[4px] p-[24px] flex gap-[24px]">
@@ -165,11 +165,11 @@ const getOptionsChoose = (t: (key: string, fallback: string) => string) => [
 ];
 const getPostImmediately = (t: (key: string, fallback: string) => string) => [
   {
-    label: t('post_on_next_available_slot', 'Post on the next available slot'),
+    label: t('autopost_date_next_slot', 'The next free time slot'),
     value: true,
   },
   {
-    label: t('post_immediately', 'Post Immediately'),
+    label: t('autopost_date_now', 'Now'),
     value: false,
   },
 ];
@@ -324,8 +324,8 @@ export const AddOrEditWebhook: FC<{
               ))}
             </Select>
             <Select
-              label="When should we post it?"
-              translationKey="label_when_post"
+              label="What date should the draft have?"
+              translationKey="label_autopost_draft_date"
               {...form.register('onSlot', {
                 setValueAs: (value) => value === 'true' || value === true,
               })}

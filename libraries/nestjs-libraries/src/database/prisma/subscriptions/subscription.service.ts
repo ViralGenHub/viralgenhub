@@ -177,7 +177,7 @@ export class SubscriptionService {
       );
     }
 
-    if (billing === 'FREE') {
+    if (!to.autoPost) {
       await this._integrationService.changeActiveCron(organizationId);
     }
 
@@ -265,7 +265,7 @@ export class SubscriptionService {
       );
     }
 
-    if (billing === 'FREE') {
+    if (!to.autoPost) {
       await this._integrationService.changeActiveCron(getOrgByCustomerId?.id!);
     }
 
