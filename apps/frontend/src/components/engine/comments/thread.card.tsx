@@ -1,6 +1,7 @@
 'use client';
 
 import { FC, useState } from 'react';
+import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
   InboxComment,
@@ -48,10 +49,27 @@ const CommentRow: FC<{
 }> = ({ comment, canLike, refresh }) => {
   const t = useT();
   const request = useJsonRequest();
+  const canSuggest = !!useUser()?.engineUi?.suggestions;
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+
+  const reasonText = (reason: string, readyAt?: string) =>
+    ({
+      already_answered: t('comments_r_answered', 'You have already answered here.'),
+      viewer_answered: t('comments_r_viewer', 'Another viewer has already answered well.'),
+      wait: `${t('comments_r_wait', 'Criticism: give others time first. Try again after')} ${
+        readyAt ? new Date(readyAt).toLocaleString() : ''
+      }`,
+      spam: t('comments_r_spam', 'This looks like spam.'),
+      sensitive: t('comments_r_sensitive', 'Sensitive subject: no suggestion. This one is yours.'),
+      rejected: t('comments_r_rejected', 'No suitable draft this time.'),
+      no_reply: t('comments_r_none', 'Better left without a reply.'),
+      limit: t('comments_r_limit', 'This month’s suggestions are used up.'),
+      ai_off: t('comments_r_off', 'Suggestions are not available right now.'),
+      ai_error: t('comments_r_error', 'Suggestion failed. Try again.'),
+    })[reason] || reason;
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -90,6 +108,28 @@ const CommentRow: FC<{
       )}
       {!comment.isOurs && (
         <div className="flex gap-[8px] mt-[4px] flex-wrap">
+          {canSuggest && comment.category !== 'spam' && (
+            <button
+              className={button}
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  const res = await request(`/comments/${comment.id}/suggest`, {});
+                  if (res.suggestion) {
+                    setText(res.suggestion);
+                    setOpen(true);
+                  } else if (res.reason) {
+                    setMessage(reasonText(res.reason, res.readyAt));
+                  }
+                  refresh();
+                })
+              }
+            >
+              {comment.category === 'sensitive'
+                ? t('comments_translate', 'Translate')
+                : t('comments_suggest', 'Suggest reply')}
+            </button>
+          )}
           <button className={button} onClick={() => setOpen(!open)}>
             {t('comments_reply', 'Reply')}
           </button>

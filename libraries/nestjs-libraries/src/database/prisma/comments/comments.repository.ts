@@ -30,7 +30,8 @@ export class CommentsRepository {
     private _item: PrismaRepository<'commentItem'>,
     private _send: PrismaRepository<'commentSend'>,
     private _post: PrismaRepository<'post'>,
-    private _integration: PrismaRepository<'integration'>
+    private _integration: PrismaRepository<'integration'>,
+    private _usage: PrismaRepository<'commentUsage'>
   ) {}
 
   listChannels(organizationId: string) {
@@ -131,6 +132,42 @@ export class CommentsRepository {
 
   updateSend(id: string, data: Prisma.CommentSendUncheckedUpdateInput) {
     return this._send.model.commentSend.update({ where: { id }, data });
+  }
+
+  async recentReplyTexts(integrationId: string) {
+    const rows = await this._send.model.commentSend.findMany({
+      where: { integrationId, kind: 'reply', status: 'SENT', text: { not: null } },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+      select: { text: true },
+    });
+    return rows.map((r) => r.text!);
+  }
+
+  // One suggestion out of the month's allowance. The count only goes up while
+  // it is under the limit, so two requests cannot both take the last one.
+  async reserveSuggestion(organizationId: string, month: string, limit: number) {
+    if (!(limit > 0)) {
+      return false;
+    }
+    const where = { organizationId_month: { organizationId, month } };
+    await this._usage.model.commentUsage.upsert({
+      where,
+      create: { organizationId, month, used: 0 },
+      update: {},
+    });
+    const taken = await this._usage.model.commentUsage.updateMany({
+      where: { organizationId, month, used: { lt: limit } },
+      data: { used: { increment: 1 } },
+    });
+    return taken.count === 1;
+  }
+
+  async refundSuggestion(organizationId: string, month: string) {
+    await this._usage.model.commentUsage.updateMany({
+      where: { organizationId, month },
+      data: { used: { increment: -1 } },
+    });
   }
 
   // 30 days: comments are deleted outright; the send log keeps what happened

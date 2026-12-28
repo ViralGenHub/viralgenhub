@@ -7,19 +7,24 @@ import { CommentsService } from '@gitroom/nestjs-libraries/database/prisma/comme
 import {
   CompanionFeature,
   isCompanionEnabled,
+  suggestionLimit,
 } from '@gitroom/nestjs-libraries/services/companion.features';
 import {
   GetCommentsDto,
   ReplyCommentDto,
   SyncCommentsDto,
 } from '@gitroom/nestjs-libraries/dtos/comments.dto';
+import { CommentSuggestService } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.suggest.service';
 
 // Comments on the workspace's own published posts. The organization always
 // comes from the session; the plan is checked on every route.
 @ApiTags('Comments')
 @Controller('/comments')
 export class CommentsController {
-  constructor(private _commentsService: CommentsService) {}
+  constructor(
+    private _commentsService: CommentsService,
+    private _suggestService: CommentSuggestService
+  ) {}
 
   private guard(org: Organization, feature: CompanionFeature = 'comments') {
     if (!isCompanionEnabled(feature, org as any)) {
@@ -54,6 +59,14 @@ export class CommentsController {
   ) {
     this.guard(org);
     return this._commentsService.reply(org.id, user.id, id, body.text);
+  }
+
+  // Drafts only: a person still has to press send.
+  @Post('/:id/suggest')
+  suggest(@GetOrgFromRequest() org: Organization, @Param('id') id: string) {
+    this.guard(org);
+    this.guard(org, 'suggestions');
+    return this._suggestService.suggest(org.id, id, suggestionLimit(org as any));
   }
 
   @Post('/:id/like')

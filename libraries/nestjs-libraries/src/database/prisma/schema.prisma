@@ -2224,3 +2224,12 @@ model CommentSend {
   @@index([organizationId, createdAt])
   @@index([integrationId, createdAt])
 }
+
+// Suggested replies used per workspace per calendar month (plan limit).
+model CommentUsage {
+  organizationId String
+  month          String
+  used           Int    @default(0)
+
+  @@id([organizationId, month])
+}

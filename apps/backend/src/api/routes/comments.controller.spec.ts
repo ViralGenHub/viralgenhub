@@ -2,6 +2,9 @@ import 'reflect-metadata';
 jest.mock('@gitroom/nestjs-libraries/database/prisma/comments/comments.service', () => ({
   CommentsService: class {},
 }));
+jest.mock('@gitroom/nestjs-libraries/database/prisma/comments/comment.suggest.service', () => ({
+  CommentSuggestService: class {},
+}));
 
 import { CommentsController } from './comments.controller';
 
@@ -12,8 +15,9 @@ const make = () => {
     sync: jest.fn(),
     reply: jest.fn(),
     like: jest.fn(),
+    suggest: jest.fn(),
   };
-  return { service, controller: new CommentsController(service) };
+  return { service, controller: new CommentsController(service, service) };
 };
 const org = (tier?: string): any => ({
   id: 'o1',
@@ -28,6 +32,7 @@ describe('CommentsController', () => {
     () => c.sync(o, { integrationId: 'i' }),
     () => c.reply(o, user, 'k', { text: 't' }),
     () => c.like(o, user, 'k'),
+    () => c.suggest(o, 'k'),
   ];
 
   it.each([undefined, 'FREE', 'STANDARD', 'TEAM', 'PRO'])(
@@ -48,5 +53,6 @@ describe('CommentsController', () => {
     calls(controller, org('ULTIMATE')).forEach((c) => c());
     expect(service.reply).toHaveBeenCalledWith('o1', 'u1', 'k', 't');
     expect(service.sync).toHaveBeenCalledWith('o1', 'i');
+    expect(service.suggest).toHaveBeenCalledWith('o1', 'k', 5000);
   });
 });

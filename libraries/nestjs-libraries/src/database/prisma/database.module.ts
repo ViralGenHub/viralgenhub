@@ -47,6 +47,8 @@ import { HookRepository } from '@gitroom/nestjs-libraries/database/prisma/hooks/
 import { HookService } from '@gitroom/nestjs-libraries/database/prisma/hooks/hook.service';
 import { CommentsRepository } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.repository';
 import { CommentsService } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.service';
+import { CommentModel } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.ai';
+import { CommentSuggestService } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.suggest.service';
 import { EngineFeatures } from '@gitroom/nestjs-libraries/services/engine.features';
 import { SetsService } from '@gitroom/nestjs-libraries/database/prisma/sets/sets.service';
 import { SetsRepository } from '@gitroom/nestjs-libraries/database/prisma/sets/sets.repository';
@@ -158,6 +160,8 @@ import { FollowupsService } from '@gitroom/nestjs-libraries/database/prisma/outc
     EarlyAccessService,
     CommentsRepository,
     CommentsService,
+    CommentModel,
+    CommentSuggestService,
     OutcomesRepository,
     OutcomesService,
     FollowupsService,

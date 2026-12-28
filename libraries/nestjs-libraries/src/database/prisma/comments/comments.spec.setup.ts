@@ -39,11 +39,13 @@ export const world = () => {
   const posts = fakeTable([post('p1', 'o1', 'i1'), post('p2', 'o2', 'i2')]);
   const items = fakeTable([], [['integrationId', 'externalId']]);
   const sends = fakeTable([], [['dedupeKey']]);
+  const usage = fakeTable([], [['organizationId', 'month']]);
   const repository = new CommentsRepository(
     repo('commentItem', items),
     repo('commentSend', sends),
     repo('post', posts),
-    repo('integration', integrations)
+    repo('integration', integrations),
+    repo('commentUsage', usage)
   );
   const integrationService: any = {
     getIntegrationById: jest.fn(async (org: string, id: string) =>
@@ -51,7 +53,7 @@ export const world = () => {
     ),
   };
   const refresh: any = { refresh: jest.fn() };
-  return { repository, integrationService, refresh, integrations, posts, items, sends };
+  return { repository, integrationService, refresh, integrations, posts, items, sends, usage };
 };
 
 export const comment = (over: Record<string, any> = {}) => ({

@@ -1,0 +1,188 @@
+import { HttpException, Injectable } from '@nestjs/common';
+import dayjs from 'dayjs';
+import { CommentItem, Integration } from '@prisma/client';
+import { CommentsRepository } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.repository';
+import {
+  CommentsService,
+  plainText,
+} from '@gitroom/nestjs-libraries/database/prisma/comments/comments.service';
+import {
+  CommentModel,
+  ModelSuggestion,
+  replyProblems,
+} from '@gitroom/nestjs-libraries/database/prisma/comments/comment.ai';
+import {
+  classifyComment,
+  CommentCategory,
+  strictestCategory,
+} from '@gitroom/nestjs-libraries/database/prisma/comments/comment.rules';
+import { PlatformContext, safeMessage } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.platform';
+import { aiTextEnabled } from '@gitroom/nestjs-libraries/ai/ai.config';
+
+export const CRITICISM_WAIT_HOURS = 4;
+
+export type NoSuggestion =
+  | 'already_answered'
+  | 'viewer_answered'
+  | 'wait'
+  | 'spam'
+  | 'sensitive'
+  | 'rejected'
+  | 'no_reply'
+  | 'limit'
+  | 'ai_off'
+  | 'ai_error';
+
+export interface Suggestion {
+  suggestion: string | null;
+  reason: NoSuggestion | null;
+  category: CommentCategory;
+  translation: string | null;
+  readyAt?: Date;
+  // only meaningful to the automatic mode
+  answerableFromPost?: boolean;
+}
+
+export const usageMonth = (now = new Date()) => now.toISOString().slice(0, 7);
+
+@Injectable()
+export class CommentSuggestService {
+  constructor(
+    private _commentsService: CommentsService,
+    private _repository: CommentsRepository,
+    private _model: CommentModel
+  ) {}
+
+  // Rereads the thread from the platform, then applies every rule before and
+  // after the model. Nothing is ever sent from here.
+  async prepare(params: {
+    ctx: PlatformContext;
+    integration: Integration;
+    itemId: string;
+    monthlyLimit: number;
+    now?: Date;
+  }): Promise<Suggestion & { item: CommentItem; truncated: boolean }> {
+    const { ctx, integration, monthlyLimit } = params;
+    const now = params.now || new Date();
+    const organizationId = integration.organizationId;
+    const before = await this._commentsService.item(organizationId, params.itemId);
+    const [post] = await this._repository.postsByIds(organizationId, [before.postId]);
+    if (!post?.releaseId) {
+      throw new HttpException({ code: 'post_not_found' }, 404);
+    }
+    const synced = await this._commentsService.syncPost(ctx, integration, post, now);
+    if (synced.warning) {
+      await this._commentsService.platformTrouble(integration, synced.warning);
+    }
+    // deleted on the platform in the meantime = 404
+    const item = await this._commentsService.item(organizationId, params.itemId);
+    const thread = (
+      await this._repository.itemsForPost(organizationId, integration.id, post.id)
+    )
+      .filter((c) => c.threadId === item.threadId)
+      .sort((a, b) => a.commentedAt.getTime() - b.commentedAt.getTime());
+
+    const rules = classifyComment(item.text);
+    let category = strictestCategory(
+      rules,
+      (item.category as CommentCategory) || rules
+    );
+    const done = async (result: Partial<Suggestion>) => {
+      const out: Suggestion = {
+        suggestion: null,
+        reason: null,
+        category,
+        translation: item.translation,
+        ...result,
+      };
+      await this._repository.updateItem(organizationId, item.id, {
+        category: out.category,
+        translation: out.translation,
+        suggestion: out.suggestion,
+        suggestionNote: out.reason,
+      });
+      return { ...out, item, truncated: synced.truncated };
+    };
+
+    if (thread.some((c) => c.isOurs && c.commentedAt >= item.commentedAt)) {
+      return done({ reason: 'already_answered' });
+    }
+    if (category === 'spam') {
+      return done({ reason: 'spam' });
+    }
+    const readyAt = dayjs(item.commentedAt).add(CRITICISM_WAIT_HOURS, 'hour').toDate();
+    const tooSoon = readyAt > now;
+    if (category === 'criticism' && tooSoon) {
+      return done({ reason: 'wait', readyAt });
+    }
+    if (!aiTextEnabled()) {
+      return done({ reason: category === 'sensitive' ? 'sensitive' : 'ai_off' });
+    }
+
+    const month = usageMonth(now);
+    if (!(await this._repository.reserveSuggestion(organizationId, month, monthlyLimit))) {
+      return done({ reason: category === 'sensitive' ? 'sensitive' : 'limit' });
+    }
+    const recentReplies = await this._repository.recentReplyTexts(integration.id);
+    const postText = plainText(post.content);
+    let answer: ModelSuggestion;
+    try {
+      answer = await this._model.suggest({
+        post: postText,
+        recentReplies,
+        thread: thread.map((c) => ({
+          from: c.isOurs ? 'us' : 'viewer',
+          text: c.text || '',
+          ...(c.id === item.id ? { target: true } : {}),
+        })),
+      });
+    } catch (e) {
+      await this._repository.refundSuggestion(organizationId, month);
+      // never the thread or the model's words in a log
+      console.warn(`comment suggestion failed: ${safeMessage((e as Error).message)}`);
+      return done({ reason: category === 'sensitive' ? 'sensitive' : 'ai_error' });
+    }
+
+    category = strictestCategory(category, answer.category);
+    const translation = answer.translation?.slice(0, 1000) || null;
+    const base = { translation, answerableFromPost: answer.answerable_from_post };
+    if (category === 'sensitive' || category === 'spam') {
+      return done({ ...base, reason: category });
+    }
+    if (category === 'criticism' && tooSoon) {
+      return done({ ...base, reason: 'wait', readyAt });
+    }
+    if (answer.answered_by_other_viewer) {
+      return done({ ...base, reason: 'viewer_answered' });
+    }
+    if (!answer.reply?.trim()) {
+      return done({ ...base, reason: 'no_reply' });
+    }
+    const problems = replyProblems(answer.reply, {
+      known: [postText, ...thread.map((c) => c.text || '')].join(' '),
+      recentReplies,
+    });
+    if (problems.length) {
+      return done({ ...base, reason: 'rejected' });
+    }
+    return done({ ...base, suggestion: answer.reply.trim() });
+  }
+
+  async suggest(organizationId: string, id: string, monthlyLimit: number, now = new Date()) {
+    const item = await this._commentsService.item(organizationId, id);
+    const integration = await this._commentsService.channel(organizationId, item.integrationId);
+    try {
+      const ctx = await this._commentsService.context(integration);
+      const { item: _item, answerableFromPost, truncated, ...out } =
+        await this.prepare({ ctx, integration, itemId: id, monthlyLimit, now });
+      return out;
+    } catch (e) {
+      if (e instanceof HttpException) {
+        throw e;
+      }
+      const message = safeMessage((e as Error).message);
+      await this._commentsService.platformTrouble(integration, message);
+      throw new HttpException({ code: 'platform_error', message }, 502);
+    }
+  }
+}
