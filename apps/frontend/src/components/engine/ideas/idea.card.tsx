@@ -7,6 +7,8 @@ import {
   DROP_REASONS,
   expiryView,
   IdeaItem,
+  IdeaWorkspace,
+  isCopy,
   oddsQualified,
   oddsView,
   outlierX,
@@ -17,6 +19,92 @@ import {
   soundSummary,
   whyLines,
 } from '@gitroom/frontend/components/engine/ideas/idea.view';
+
+// which workspace an idea is in, and the sister-brand warning
+export const IdeaWorkspaceLines: FC<{ idea: IdeaItem }> = ({ idea }) => {
+  const t = useT();
+  return (
+    <>
+      {!!idea.workspaceName && (
+        <div data-testid="idea-workspace">
+          <span className="rounded-[6px] border border-newTableBorder px-[6px] py-[2px] text-[12px]">
+            <span className="sr-only">
+              {t('ideas_ws_label', 'Workspace')}:{' '}
+            </span>
+            {idea.workspaceName}
+          </span>
+        </div>
+      )}
+      {!!idea.warning && (
+        <div role="note" className="text-red-400" data-testid="idea-warning">
+          {t(
+            'ideas_ws_similar',
+            'Similar topic in {{workspace}} in the last 14 days: {{topic}}',
+            {
+              workspace: idea.warning.workspaceName,
+              topic: idea.warning.topic,
+            }
+          )}
+        </div>
+      )}
+    </>
+  );
+};
+
+export const SendIdea: FC<{
+  idea: IdeaItem;
+  targets: IdeaWorkspace[];
+  busy?: boolean;
+  onSend: (idea: IdeaItem, target: IdeaWorkspace) => void;
+}> = ({ idea, targets, busy, onSend }) => {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  if (!targets.length) {
+    return null;
+  }
+  return (
+    <div
+      className="flex flex-col gap-[4px] items-start"
+      onKeyDown={(e) => {
+        if (open && e.key === 'Escape') {
+          e.stopPropagation();
+          setOpen(false);
+        }
+      }}
+    >
+      <button
+        type="button"
+        disabled={busy}
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="min-h-[32px] px-[12px] rounded-[8px] border border-newTableBorder disabled:opacity-50"
+      >
+        {t('ideas_ws_send', 'Send to another workspace')} ▾
+      </button>
+      {open && (
+        <ul className="flex flex-col rounded-[8px] border border-newTableBorder bg-newBgColorInner p-[4px]">
+          {targets.map((w) => (
+            <li key={w.id}>
+              <button
+                type="button"
+                aria-label={t('ideas_ws_send_to', 'Send to {{workspace}}', {
+                  workspace: w.name,
+                })}
+                className="w-full text-start px-[8px] py-[6px] rounded-[6px] hover:bg-boxHover"
+                onClick={() => {
+                  setOpen(false);
+                  onSend(idea, w);
+                }}
+              >
+                {w.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+};
 
 export const IdeaOdds: FC<{ idea: IdeaItem }> = ({ idea }) => {
   const t = useT();
@@ -55,7 +143,20 @@ export const IdeaCard: FC<{
   onMarkMade: (idea: IdeaItem) => void;
   onOpen: (idea: IdeaItem) => void;
   onOpenDraft: (idea: IdeaItem) => void;
-}> = ({ idea, busy, onApprove, onMore, onDrop, onMarkMade, onOpen, onOpenDraft }) => {
+  sendTargets?: IdeaWorkspace[];
+  onSend?: (idea: IdeaItem, target: IdeaWorkspace) => void;
+}> = ({
+  idea,
+  busy,
+  onApprove,
+  onMore,
+  onDrop,
+  onMarkMade,
+  onOpen,
+  onOpenDraft,
+  sendTargets,
+  onSend,
+}) => {
   const t = useT();
   const [dropOpen, setDropOpen] = useState(false);
   const expiry = expiryView(idea.expiresAt);
@@ -65,6 +166,7 @@ export const IdeaCard: FC<{
   const toggleDrop = useCallback(() => setDropOpen((v) => !v), []);
   const thumb = safeHttpsUrl(idea.sourceThumbnailUrl);
   const sound = soundSummary(idea.sound);
+  const copy = isCopy(idea);
 
   return (
     <div
@@ -100,6 +202,7 @@ export const IdeaCard: FC<{
       >
         {idea.topic}
       </button>
+      <IdeaWorkspaceLines idea={idea} />
       {!!idea.claim && (
         <div className="text-textItemBlur italic">
           {'\u201C'}
@@ -113,53 +216,60 @@ export const IdeaCard: FC<{
         </div>
       )}
 
-      <div className="text-textItemBlur">
-        {t('ideas_source', 'Source')}:{' '}
-        {idea.sourceUrl ? (
-          <a
-            href={idea.sourceUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="underline"
-          >
-            {idea.sourceChannel || platformName(idea.sourcePlatform)}
-          </a>
-        ) : (
-          idea.sourceChannel || platformName(idea.sourcePlatform)
-        )}
-        {x !== null && (
-          <>
-            {' · '}
-            {t('ideas_outlier', '{{x}}x the channel median', { x })}
-          </>
-        )}
-      </div>
+      {copy ? (
+        <div className="text-textItemBlur">
+          {t('ideas_ws_copied', 'Copied from another workspace')}
+        </div>
+      ) : (
+        <>
+          <div className="text-textItemBlur">
+            {t('ideas_source', 'Source')}:{' '}
+            {idea.sourceUrl ? (
+              <a
+                href={idea.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline"
+              >
+                {idea.sourceChannel || platformName(idea.sourcePlatform)}
+              </a>
+            ) : (
+              idea.sourceChannel || platformName(idea.sourcePlatform)
+            )}
+            {x !== null && (
+              <>
+                {' · '}
+                {t('ideas_outlier', '{{x}}x the channel median', { x })}
+              </>
+            )}
+          </div>
 
-      <div>
-        {idea.score === null ? (
-          <span className="text-textItemBlur">
-            {t('ideas_score_none', 'No score: this idea is no longer a live opportunity')}
-          </span>
-        ) : (
-          <>
-            <span className="font-[600]">
-              {t('ideas_score', 'Score {{score}}', {
-                score: scoreText(idea.score),
-              })}
-            </span>
-          </>
-        )}
-      </div>
-      {idea.score !== null && !!whyLines(idea).length && (
-        <ul className="flex flex-col gap-[2px] text-textItemBlur">
-          {whyLines(idea)
-            .slice(0, 2)
-            .map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-        </ul>
+          <div>
+            {idea.score === null ? (
+              <span className="text-textItemBlur">
+                {t('ideas_score_none', 'No score: this idea is no longer a live opportunity')}
+              </span>
+            ) : (
+              <>
+                <span className="font-[600]">
+                  {t('ideas_score', 'Score {{score}}', {
+                    score: scoreText(idea.score),
+                  })}
+                </span>
+              </>
+            )}
+          </div>
+          {idea.score !== null && !!whyLines(idea).length && (
+            <ul className="flex flex-col gap-[2px] text-textItemBlur">
+              {whyLines(idea)
+                .slice(0, 2)
+                .map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+            </ul>
+          )}
+        </>
       )}
-
 
       <div
         className={clsx(
@@ -183,7 +293,7 @@ export const IdeaCard: FC<{
           })}
       </div>
 
-      <IdeaOdds idea={idea} />
+      {!copy && <IdeaOdds idea={idea} />}
 
       <div className="flex flex-wrap gap-[6px] pt-[4px]">
         {canApprove && (
@@ -264,6 +374,14 @@ export const IdeaCard: FC<{
               </div>
             )}
           </div>
+        )}
+        {!!onSend && idea.status !== 'DROPPED' && (
+          <SendIdea
+            idea={idea}
+            targets={sendTargets || []}
+            busy={busy}
+            onSend={onSend}
+          />
         )}
       </div>
     </div>

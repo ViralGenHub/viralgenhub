@@ -14,6 +14,8 @@ import { IdeaDetail } from '@gitroom/frontend/components/engine/ideas/idea.detai
 import {
   useIdeaCustomers,
   useIdeas,
+  useIdeaWarnings,
+  useIdeaWorkspaces,
 } from '@gitroom/frontend/components/engine/ideas/use.ideas';
 import { useIdeaActions } from '@gitroom/frontend/components/engine/ideas/use.idea.actions';
 import { IdeasTriage } from '@gitroom/frontend/components/engine/ideas/ideas.triage';
@@ -28,6 +30,8 @@ import {
   IdeaStatus,
   parseIdeasView,
   platformName,
+  SCOPE_ALL,
+  SCOPE_THIS,
   triageList,
 } from '@gitroom/frontend/components/engine/ideas/idea.view';
 
@@ -65,15 +69,57 @@ export const IdeasBoard: FC = () => {
     window.localStorage.setItem(IDEAS_VIEW_KEY, v);
   }, []);
 
-  const { data, error, isLoading, mutate } = useIdeas({
-    customer: customer || undefined,
-    platform: platform || undefined,
-    sort,
-  });
+  const orgId = user?.orgId;
+  const { data: spaces, mutate: mutateSpaces } = useIdeaWorkspaces(
+    !!(user as any)?.engineUi?.ideas
+  );
+  const workspaces = useMemo(() => spaces?.workspaces || [], [spaces]);
+  // the choice only exists for two or more workspaces with Ideas
+  const multi = workspaces.length > 1;
+  const [chosen, setScope] = useState(SCOPE_THIS);
+  const scope =
+    multi && (chosen === SCOPE_ALL || workspaces.some((w) => w.id === chosen))
+      ? chosen
+      : SCOPE_THIS;
+
+  const {
+    data: listed,
+    error,
+    isLoading,
+    mutate,
+  } = useIdeas(
+    {
+      customer: customer || undefined,
+      platform: platform || undefined,
+      sort,
+      scope,
+    },
+    multi
+  );
+  // the cross-workspace list carries its own warnings
+  const { data: warned, mutate: mutateWarnings } = useIdeaWarnings(
+    multi && scope === SCOPE_THIS ? orgId || null : null
+  );
+  const data = useMemo(
+    () =>
+      listed && warned
+        ? {
+            ...listed,
+            ideas: listed.ideas.map((i) =>
+              warned.warnings[i.id]
+                ? { ...i, warning: warned.warnings[i.id] }
+                : i
+            ),
+          }
+        : listed,
+    [listed, warned]
+  );
   const { data: customers } = useIdeaCustomers();
   const reload = useCallback(() => {
     mutate();
-  }, [mutate]);
+    mutateSpaces();
+    mutateWarnings();
+  }, [mutate, mutateSpaces, mutateWarnings]);
   const {
     busy,
     undo,
@@ -83,9 +129,19 @@ export const IdeasBoard: FC = () => {
     onUndo,
     onMarkMade,
     onOpenDraft,
+    onSend,
+    switchTo,
     made,
     openDraft,
   } = useIdeaActions(reload);
+
+  const sendTargets = useCallback(
+    (idea: IdeaItem) =>
+      multi
+        ? workspaces.filter((w) => w.id !== (idea.workspaceId || orgId))
+        : [],
+    [multi, workspaces, orgId]
+  );
 
   const grouped = useMemo(
     () => groupByStatus(data?.ideas || [], hideExpired),
@@ -108,6 +164,11 @@ export const IdeasBoard: FC = () => {
         children: (
           <IdeaDetail
             idea={idea}
+            sendTargets={sendTargets(idea)}
+            onSend={(i, target) => {
+              modals.closeAll();
+              onSend(i, target);
+            }}
             onApprove={(i) => {
               modals.closeAll();
               onApprove(i);
@@ -120,7 +181,7 @@ export const IdeasBoard: FC = () => {
         ),
       });
     },
-    [modals, t, onApprove, onDrop]
+    [modals, t, onApprove, onDrop, onSend, sendTargets]
   );
 
   const engineUi = (user as any)?.engineUi;
@@ -143,13 +204,37 @@ export const IdeasBoard: FC = () => {
     );
   }
 
-  if (isLoading) {
+  const chooser = multi && (
+    <label className="flex flex-wrap items-center gap-[6px] text-[13px]">
+      {t('ideas_ws_label', 'Workspace')}
+      <select
+        className={clsx(selectClass, 'max-w-full')}
+        value={scope}
+        onChange={(e) => setScope(e.target.value)}
+      >
+        <option value={SCOPE_THIS}>
+          {t('ideas_ws_this', 'This workspace')}
+        </option>
+        <option value={SCOPE_ALL}>
+          {t('ideas_ws_all', 'All workspaces')}
+        </option>
+        {workspaces.map((w) => (
+          <option key={w.id} value={w.id}>
+            {w.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
+  if (isLoading && !data) {
     return <LoadingComponent />;
   }
 
   if (error) {
     return (
       <div className="flex flex-col gap-[12px] items-start">
+        {chooser}
         <div>{t('ideas_load_error', 'Could not load ideas. Try again.')}</div>
         <button
           type="button"
@@ -163,7 +248,7 @@ export const IdeasBoard: FC = () => {
   }
 
   const noIdeasAtAll = !data?.ideas?.length && !customer && !platform;
-  if (noIdeasAtAll) {
+  if (noIdeasAtAll && !multi) {
     const isStaff =
       !!(user as any)?.admin ||
       (user as any)?.role === 'ADMIN' ||
@@ -212,6 +297,8 @@ export const IdeasBoard: FC = () => {
             onMarkMade={onMarkMade}
             onOpen={onOpen}
             onOpenDraft={onOpenDraft}
+            sendTargets={sendTargets(idea)}
+            onSend={onSend}
           />
         ))}
       </div>
@@ -220,6 +307,7 @@ export const IdeasBoard: FC = () => {
 
   return (
     <div className="flex flex-col gap-[16px] flex-1 min-h-0">
+      {view !== 'hooks' && chooser}
       <div
         role="tablist"
         aria-label={t('ideas_view_switch', 'Ideas view')}
@@ -245,7 +333,7 @@ export const IdeasBoard: FC = () => {
 
       {view !== 'hooks' && (
       <div className="flex flex-wrap items-center gap-[12px] text-[13px]">
-        {(customers?.length || 0) > 1 && (
+        {scope === SCOPE_THIS && (customers?.length || 0) > 1 && (
           <label className="flex items-center gap-[6px]">
             {t('ideas_filter_brand', 'Brand')}
             <select
@@ -323,9 +411,17 @@ export const IdeasBoard: FC = () => {
           <button
             type="button"
             className="underline"
-            onClick={() => openDraft(made.group)}
+            onClick={() =>
+              made.elsewhere
+                ? switchTo(made.elsewhere)
+                : openDraft(made.group)
+            }
           >
-            {t('ideas_open_draft', 'Open draft')}
+            {made.elsewhere
+              ? t('ideas_ws_switch_open', 'Switch to {{workspace}} to open it', {
+                  workspace: made.elsewhere.name,
+                })
+              : t('ideas_open_draft', 'Open draft')}
           </button>
         </div>
       )}
@@ -340,6 +436,8 @@ export const IdeasBoard: FC = () => {
           onUndo={onUndo}
           onOpenSheet={onOpen}
           onBoard={() => setView('board')}
+          sendTargets={sendTargets}
+          onSend={onSend}
         />
       )}
 

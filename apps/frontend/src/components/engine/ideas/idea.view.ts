@@ -46,7 +46,37 @@ export type IdeaItem = {
   sourceThumbnailUrl?: string | null;
   sourceEmbedUrl?: string | null;
   sourceHook?: string | null;
+  // only on ideas listed across workspaces
+  workspaceId?: string;
+  workspaceName?: string;
+  // another of the user's workspaces worked on much the same topic lately
+  warning?: SisterWarning | null;
 };
+
+export type SisterWarning = { workspaceName: string; topic: string };
+export type IdeaWorkspace = { id: string; name: string; newIdeas: number };
+
+// which workspaces the board shows: this one, all, or one picked by id
+export const SCOPE_THIS = 'this';
+export const SCOPE_ALL = 'all';
+
+export const isElsewhere = (
+  idea: Pick<IdeaItem, 'workspaceId'>,
+  currentOrgId: string | undefined
+) => !!idea.workspaceId && idea.workspaceId !== currentOrgId;
+
+// an idea of another workspace is acted on in that workspace, by its own route
+export const ideaPath = (
+  idea: Pick<IdeaItem, 'id' | 'workspaceId'>,
+  currentOrgId: string | undefined
+) =>
+  isElsewhere(idea, currentOrgId)
+    ? `/idea-workspaces/${idea.workspaceId}/ideas/${idea.id}`
+    : `/ideas/${idea.id}`;
+
+// copied from another of the user's workspaces: no source video, no score
+export const isCopy = (idea: Pick<IdeaItem, 'sourcePlatform'>) =>
+  idea.sourcePlatform === 'workspace';
 
 export type IdeaSection = {
   name: string;
@@ -100,7 +130,9 @@ export const ideaMarkdown = (i: IdeaItem): string => {
   if (has(i.claim)) {
     L.push('', `**Our angle:** ${i.claim}`);
   }
-  const src = [platformName(i.sourcePlatform), i.sourceChannel].filter(Boolean).join(' \u00b7 ');
+  const src = isCopy(i)
+    ? ''
+    : [platformName(i.sourcePlatform), i.sourceChannel].filter(Boolean).join(' \u00b7 ');
   const x = i.sourceOutlier == null ? '' : `, ${(Math.round(i.sourceOutlier * 10) / 10).toString()}x the channel median`;
   if (src || i.sourceUrl) {
     L.push('', `**Source:** ${src}${x}${i.sourceUrl ? ` (${i.sourceUrl})` : ''}`);

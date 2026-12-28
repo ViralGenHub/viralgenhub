@@ -15,6 +15,8 @@ import clsx from 'clsx';
 import { createPortal } from 'react-dom';
 import { Z } from '@gitroom/frontend/components/layout/z';
 import { workspaceRoleLabel } from '@gitroom/helpers/utils/workspace.roles';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { useIdeaWorkspaces } from '@gitroom/frontend/components/engine/ideas/use.ideas';
 
 type Org = {
   name: string;
@@ -45,6 +47,7 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
 }) => {
   const fetch = useFetch();
   const user = useUser();
+  const t = useT();
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -76,6 +79,8 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
     refreshWhenHidden: false,
     revalidateOnReconnect: false,
   });
+  // new ideas per workspace, only fetched while the menu is open
+  const { data: ideaSpaces } = useIdeaWorkspaces(open && data?.length > 1);
   const current: Org | undefined = useMemo(() => {
     return data?.find((d: any) => d.id === user?.orgId);
   }, [data, user?.orgId]);
@@ -279,6 +284,19 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
                   {!!role && (
                     <span className="text-customColor18 whitespace-nowrap">
                       ({role})
+                    </span>
+                  )}
+                  {!!ideaSpaces?.workspaces?.find((w) => w.id === org.id)
+                    ?.newIdeas && (
+                    <span className="ms-auto ps-[8px] text-textItemBlur whitespace-nowrap">
+                      {t('ideas_count_new', '{{count}} new', {
+                        count: ideaSpaces.workspaces.find(
+                          (w) => w.id === org.id
+                        )!.newIdeas,
+                      })}{' '}
+                      <span className="sr-only">
+                        {t('ideas_ws_new_ideas_sr', 'ideas')}
+                      </span>
                     </span>
                   )}
                 </button>

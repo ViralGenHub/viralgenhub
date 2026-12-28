@@ -137,33 +137,35 @@ export class IdeaService {
       cursor: q.cursor,
       limit,
     };
-    const platform = q.platform?.toLowerCase();
-    if (platform) {
-      return this.listForPlatform(orgId, filter, platform);
-    }
-    const ideas = await this._ideaRepository.list(orgId, filter);
-    return {
-      ideas,
-      nextCursor: ideas.length === limit ? ideas[ideas.length - 1].id : null,
-    };
+    return this.page(
+      (f) => this._ideaRepository.list(orgId, f),
+      filter,
+      q.platform
+    );
   }
 
-  // targetPlatforms is a Json array the database cannot match ignoring case, so
-  // rows are read in pages until `limit` matching ideas (and one more, to know
-  // whether there is a next page) are found or the rows run out
-  private async listForPlatform(
-    orgId: string,
+  // one page of whatever `read` returns, with the platform filter applied
+  // before the limit. targetPlatforms is a Json array the database cannot match
+  // ignoring case, so rows are read in pages until `limit` matching ideas (and
+  // one more, to know whether there is a next page) are found or rows run out
+  async page<T extends IdeaRow>(
+    read: (f: IdeaListFilter) => Promise<T[]>,
     filter: IdeaListFilter,
-    platform: string
-  ) {
-    const found: IdeaRow[] = [];
+    platformFilter?: string
+  ): Promise<{ ideas: T[]; nextCursor: string | null }> {
+    const platform = platformFilter?.toLowerCase();
+    if (!platform) {
+      const ideas = await read(filter);
+      return {
+        ideas,
+        nextCursor:
+          ideas.length === filter.limit ? ideas[ideas.length - 1].id : null,
+      };
+    }
+    const found: T[] = [];
     let cursor = filter.cursor;
     while (found.length <= filter.limit) {
-      const rows = await this._ideaRepository.list(orgId, {
-        ...filter,
-        cursor,
-        limit: PLATFORM_SCAN_PAGE,
-      });
+      const rows = await read({ ...filter, cursor, limit: PLATFORM_SCAN_PAGE });
       found.push(
         ...rows.filter((r) =>
           ((r.targetPlatforms as any[]) || []).some(
@@ -347,6 +349,19 @@ export class IdeaService {
   async syncStatusFromPosts(orgId: string) {
     const open = await this._ideaRepository.listForSync(orgId);
     for (const idea of open) {
+      await this.syncOne(orgId, idea);
+    }
+  }
+
+  // the same for several workspaces; each idea is checked against its own posts
+  async syncStatusAcross(orgIds: string[]) {
+    const open = await this._ideaRepository.listForSyncAcross(orgIds);
+    for (const idea of open) {
+      await this.syncOne(idea.organizationId, idea);
+    }
+  }
+
+  private async syncOne(orgId: string, idea: IdeaRow) {
       const posts = await this._ideaRepository.postsWithTag(
         orgId,
         `idea:${idea.externalId}`
@@ -358,7 +373,7 @@ export class IdeaService {
           postedPostId: published.id,
           statusChangedAt: new Date(),
         });
-        continue;
+        return;
       }
       const hasMedia = posts.some((p) => {
         const img = (p.image || '').trim();
@@ -370,7 +385,6 @@ export class IdeaService {
           statusChangedAt: new Date(),
         });
       }
-    }
   }
 
   // run daily by ideaPurgeWorkflow
