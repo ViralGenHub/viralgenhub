@@ -32,6 +32,19 @@ const org = (tier?: string): any => ({
 const user: any = { id: 'u1', isSuperAdmin: true };
 
 describe('CommentsController', () => {
+  beforeAll(() => {
+    process.env.COMPANION_ORGS = 'o1';
+  });
+
+  it('answers 403 to an ULTIMATE workspace that is not on COMPANION_ORGS', () => {
+    process.env.COMPANION_ORGS = '';
+    const { controller } = make();
+    for (const call of calls(controller, org('ULTIMATE'))) {
+      expect(call).toThrow(expect.objectContaining({ status: 403 }));
+    }
+    process.env.COMPANION_ORGS = 'o1';
+  });
+
   const calls = (c: CommentsController, o: any) => [
     () => c.channels(o),
     () => c.inbox(o, {}),
@@ -71,7 +84,7 @@ describe('CommentsController', () => {
   it('passes the session organization on for the In-house plan', () => {
     const { controller, service } = make();
     calls(controller, org('ULTIMATE')).forEach((c) => c());
-    expect(service.reply).toHaveBeenCalledWith('o1', 'u1', 'k', 't');
+    expect(service.reply).toHaveBeenCalledWith('o1', 'u1', 'k', 't', undefined);
     expect(service.sync).toHaveBeenCalledWith('o1', 'i');
     expect(service.suggest).toHaveBeenCalledWith('o1', 'k', 5000);
   });

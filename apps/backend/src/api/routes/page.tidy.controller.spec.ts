@@ -17,6 +17,10 @@ describe('PageTidyController', () => {
   const controller = new PageTidyController(service);
   const user: any = { id: 'u' };
 
+  beforeAll(() => {
+    process.env.COMPANION_ORGS = 'o1';
+  });
+
   it('is In-house only, and members cannot hide', () => {
     for (const o of [org('FREE'), org('TEAM'), org('PRO')]) {
       expect(() => controller.check(o, body)).toThrow(expect.objectContaining({ status: 403 }));

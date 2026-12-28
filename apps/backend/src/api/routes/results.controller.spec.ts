@@ -73,6 +73,7 @@ describe('ResultsController', () => {
   });
 
   it('keeps audience fit to the In-house plan', () => {
+    process.env.COMPANION_ORGS = 'o1';
     const { controller, fit } = make();
     for (const tier of ['FREE', 'TEAM', 'PRO']) {
       const org: any = { id: 'o1', subscription: { subscriptionTier: tier } };

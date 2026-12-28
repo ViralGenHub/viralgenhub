@@ -19,6 +19,29 @@ const org = (tier?: string, extra: object = {}) => ({
 });
 
 describe('companion features (In-house only)', () => {
+  const prevOrgs = process.env.COMPANION_ORGS;
+  beforeEach(() => {
+    process.env.COMPANION_ORGS = ' other, o1 ';
+  });
+  afterAll(() => {
+    process.env.COMPANION_ORGS = prevOrgs;
+  });
+
+  it('needs the workspace on COMPANION_ORGS as well as the plan', () => {
+    for (const value of [undefined, '', 'o2', 'o11', ',']) {
+      if (value === undefined) {
+        delete process.env.COMPANION_ORGS;
+      } else {
+        process.env.COMPANION_ORGS = value;
+      }
+      for (const f of FEATURES) {
+        expect(isCompanionEnabled(f, org('ULTIMATE'))).toBe(false);
+      }
+      expect(suggestionLimit(org('ULTIMATE'))).toBe(0);
+      expect(companionUiForSelf(org('ULTIMATE'))).toEqual({});
+    }
+  });
+
   it('is on for ULTIMATE and off for every other plan', () => {
     for (const f of FEATURES) {
       expect(isCompanionEnabled(f, org('ULTIMATE'))).toBe(true);
@@ -35,7 +58,7 @@ describe('companion features (In-house only)', () => {
     process.env.ENGINE_UI_ORGS = 'o1';
     process.env.ENGINE_UI_MODE = 'tiers';
     expect(isCompanionEnabled('comments', org('PRO'))).toBe(false);
-    process.env = prev;
+    process.env = { ...prev };
   });
 
   it('has a monthly suggestion limit of 5000 for In-house and 0 elsewhere', () => {

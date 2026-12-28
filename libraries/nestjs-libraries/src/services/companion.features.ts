@@ -1,8 +1,10 @@
 import { pricing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 
 // Comments inbox, suggested replies, automatic replies, audience fit and page
-// tidy-up. Unlike the engine screens these are decided by the plan flag ALONE:
-// no staff workspace list, no platform-admin override, no ENGINE_UI_MODE.
+// tidy-up. Unlike the engine screens these take no platform-admin override and
+// no ENGINE_UI_MODE. They need BOTH the plan flag and the workspace's id in
+// COMPANION_ORGS (comma-separated): the plan can also be granted by a partner
+// route, so it is not enough alone. Empty or unset = nobody.
 export type CompanionFeature =
   | 'comments'
   | 'suggestions'
@@ -32,10 +34,17 @@ const planOf = (org: CompanionOrg | null | undefined): any => {
   return (pricing as any)?.[tier] || {};
 };
 
+const listed = (id: string): boolean =>
+  (process.env.COMPANION_ORGS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .includes(id);
+
 export const isCompanionEnabled = (
   feature: CompanionFeature,
   org: CompanionOrg | null | undefined
-): boolean => !!org?.id && planOf(org)[FLAG[feature]] === true;
+): boolean =>
+  !!org?.id && listed(org.id) && planOf(org)[FLAG[feature]] === true;
 
 export const suggestionLimit = (org: CompanionOrg | null | undefined): number =>
   isCompanionEnabled('suggestions', org)
