@@ -9,6 +9,8 @@ import {
   DROP_REASONS,
   ageText,
   IdeaItem,
+  IdeaWorkspace,
+  isCopy,
   nextSelectedId,
   outlierX,
   platformName,
@@ -77,7 +79,9 @@ const Row: FC<{
             className="w-full h-full object-cover"
           />
         ) : (
-          <PlatformIcon identifier={idea.sourcePlatform} size={24} alt="" />
+          !isCopy(idea) && (
+            <PlatformIcon identifier={idea.sourcePlatform} size={24} alt="" />
+          )
         )}
       </div>
       <div className="flex flex-col gap-[2px] min-w-0 flex-1">
@@ -87,7 +91,8 @@ const Row: FC<{
         )}
         <div className="text-textItemBlur flex flex-wrap gap-x-[8px]">
           {x !== null && <span className="font-[600] text-textColor">{x}x</span>}
-          <span>{platformName(idea.sourcePlatform)}</span>
+          {!!idea.workspaceName && <span>{idea.workspaceName}</span>}
+          {!isCopy(idea) && <span>{platformName(idea.sourcePlatform)}</span>}
           {!!age && (
             <span>{t('ideas_triage_age', '{{age}} ago', { age })}</span>
           )}
@@ -109,7 +114,20 @@ export const IdeasTriage: FC<{
   onUndo: () => Promise<string | null> | void;
   onOpenSheet: (idea: IdeaItem) => void;
   onBoard: () => void;
-}> = ({ ideas, busy, canUndo, onApprove, onDrop, onUndo, onOpenSheet, onBoard }) => {
+  sendTargets?: (idea: IdeaItem) => IdeaWorkspace[];
+  onSend?: (idea: IdeaItem, target: IdeaWorkspace) => void;
+}> = ({
+  ideas,
+  busy,
+  canUndo,
+  onApprove,
+  onDrop,
+  onUndo,
+  onOpenSheet,
+  onBoard,
+  sendTargets,
+  onSend,
+}) => {
   const t = useT();
   const modalOpen = useAnyModalOpen();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -362,7 +380,13 @@ export const IdeasTriage: FC<{
                 </a>
               )}
             </div>
-            <IdeaDetail idea={current} hideActions />
+            <IdeaDetail
+              key={current.id}
+              idea={current}
+              hideActions
+              sendTargets={sendTargets?.(current)}
+              onSend={onSend}
+            />
           </div>
         )}
       </div>

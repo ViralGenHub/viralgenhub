@@ -6,14 +6,21 @@ import {
   DROP_REASONS,
   FACTOR_LABELS,
   balanceText,
+  copiedFrom,
   IdeaItem,
+  IdeaWorkspace,
+  isCopy,
   platformName,
   safeEmbedUrl,
   safeHttpsUrl,
   soundSummary,
   whyLines,
 } from '@gitroom/frontend/components/engine/ideas/idea.view';
-import { IdeaOdds } from '@gitroom/frontend/components/engine/ideas/idea.card';
+import {
+  IdeaOdds,
+  IdeaWorkspaceLines,
+  SendIdea,
+} from '@gitroom/frontend/components/engine/ideas/idea.card';
 import {
   AnalysisPanel,
   CopyForAi,
@@ -181,7 +188,9 @@ export const IdeaDetail: FC<{
   onDrop?: (idea: IdeaItem, reason: string) => void;
   // the Triage pane draws its own action bar (with key hints)
   hideActions?: boolean;
-}> = ({ idea, onApprove, onDrop, hideActions }) => {
+  sendTargets?: IdeaWorkspace[];
+  onSend?: (idea: IdeaItem, target: IdeaWorkspace) => void;
+}> = ({ idea, onApprove, onDrop, hideActions, sendTargets, onSend }) => {
   const t = useT();
   const factors = Object.entries(idea.factors || {});
   const canAct =
@@ -189,6 +198,7 @@ export const IdeaDetail: FC<{
   const sourceName = idea.sourceChannel || platformName(idea.sourcePlatform);
   return (
     <div className="flex flex-col gap-[16px] text-[14px]">
+      <IdeaWorkspaceLines idea={idea} />
       <OriginalPlayer idea={idea} />
       <AnalysisPanel idea={idea} />
       <SoundPanel idea={idea} />
@@ -213,69 +223,83 @@ export const IdeaDetail: FC<{
         </div>
       )}
 
-      <div>
-        <div className="font-[600] pb-[4px]">
-          {t('ideas_detail_factors', 'How the score is made')}
-        </div>
-        {factors.length ? (
-          <ul className="flex flex-col gap-[4px]">
-            {factors.map(([name, f]) => {
-              const label = FACTOR_LABELS[name];
-              return (
-                <li key={name}>
-                  <span className="font-[600]">
-                    {label ? t(label[0], label[1]) : name}
-                  </span>{' '}
-                  <span className="text-textItemBlur">
-                    ({Number(f?.value ?? 0).toFixed(2)} x{' '}
-                    {Number(f?.weight ?? 0).toFixed(2)}): {f?.reason}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <div className="text-textItemBlur">
-            {idea.score === null
-              ? t('ideas_score_none', 'No score: this idea is no longer a live opportunity')
-              : whyLines({ why: idea.why, sourceOutlier: null }).join('. ')}
-          </div>
-        )}
-      </div>
-
-      <IdeaOdds idea={idea} />
-
-      <div>
-        <div className="font-[600] pb-[4px]">
-          {t('ideas_detail_provenance', 'Where this came from')}
-        </div>
+      {isCopy(idea) ? (
         <div className="text-textItemBlur">
-          {t('ideas_engine_name', 'Outlier Engine')}
-          {idea.provenance?.generated_at
-            ? ` · ${new Date(idea.provenance.generated_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`
-            : ''}
-          {' · '}
-          {idea.sourceUrl ? (
-            <a
-              href={idea.sourceUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline"
-            >
-              {sourceName}
-            </a>
-          ) : (
-            sourceName
-          )}
-          {' · '}
-          {platformName(idea.sourcePlatform)}
+          {t('ideas_ws_copied_from', 'Copied from {{workspace}}', {
+            workspace: copiedFrom(idea),
+          })}
         </div>
-      </div>
+      ) : (
+        <>
+          <div>
+            <div className="font-[600] pb-[4px]">
+              {t('ideas_detail_factors', 'How the score is made')}
+            </div>
+            {factors.length ? (
+              <ul className="flex flex-col gap-[4px]">
+                {factors.map(([name, f]) => {
+                  const label = FACTOR_LABELS[name];
+                  return (
+                    <li key={name}>
+                      <span className="font-[600]">
+                        {label ? t(label[0], label[1]) : name}
+                      </span>{' '}
+                      <span className="text-textItemBlur">
+                        ({Number(f?.value ?? 0).toFixed(2)} x{' '}
+                        {Number(f?.weight ?? 0).toFixed(2)}): {f?.reason}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <div className="text-textItemBlur">
+                {idea.score === null
+                  ? t('ideas_score_none', 'No score: this idea is no longer a live opportunity')
+                  : whyLines({ why: idea.why, sourceOutlier: null }).join('. ')}
+              </div>
+            )}
+          </div>
+
+          <IdeaOdds idea={idea} />
+
+          <div>
+            <div className="font-[600] pb-[4px]">
+              {t('ideas_detail_provenance', 'Where this came from')}
+            </div>
+            <div className="text-textItemBlur">
+              {t('ideas_engine_name', 'Outlier Engine')}
+              {idea.provenance?.generated_at
+                ? ` · ${new Date(idea.provenance.generated_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`
+                : ''}
+              {' · '}
+              {idea.sourceUrl ? (
+                <a
+                  href={idea.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline"
+                >
+                  {sourceName}
+                </a>
+              ) : (
+                sourceName
+              )}
+              {' · '}
+              {platformName(idea.sourcePlatform)}
+            </div>
+          </div>
+        </>
+      )}
 
       {!!idea.blueprintRef && (
         <div className="text-textItemBlur">
           {t('ideas_detail_blueprint', 'Structure notes are available')}
         </div>
+      )}
+
+      {!!onSend && idea.status !== 'DROPPED' && (
+        <SendIdea idea={idea} targets={sendTargets || []} onSend={onSend} />
       )}
 
       {canAct && (

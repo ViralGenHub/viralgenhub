@@ -18,6 +18,11 @@ import {
   ageText,
   triageKeyIgnored,
   platformList,
+  copiedFrom,
+  ideaMarkdown,
+  ideaPath,
+  isCopy,
+  isElsewhere,
 } from './idea.view';
 
 const NOW = new Date('2026-12-12T12:00:00Z');
@@ -218,5 +223,31 @@ describe('platform list for the draft notice', () => {
     );
     expect(platformList(['youtube', 'tiktok', 'x'])).toBe('YouTube, TikTok and X');
     expect(platformList([])).toBe('');
+  });
+});
+
+describe('ideas of another workspace', () => {
+  it('are acted on by the route of their own workspace', () => {
+    expect(ideaPath({ id: 'i1' }, 'a')).toBe('/ideas/i1');
+    expect(ideaPath({ id: 'i1', workspaceId: 'a' }, 'a')).toBe('/ideas/i1');
+    expect(ideaPath({ id: 'i1', workspaceId: 'b' }, 'a')).toBe(
+      '/idea-workspaces/b/ideas/i1'
+    );
+    expect(isElsewhere({ workspaceId: 'b' }, 'a')).toBe(true);
+    expect(isElsewhere({}, 'a')).toBe(false);
+  });
+
+  it('a copy says where it came from and claims no source', () => {
+    const copy = idea({
+      topic: 'T',
+      sourcePlatform: 'workspace',
+      sourceChannel: null,
+      sourceUrl: null,
+      why: [],
+      provenance: { origin: { workspaceName: 'Alpha' } },
+    });
+    expect(isCopy(copy)).toBe(true);
+    expect(copiedFrom(copy)).toBe('Alpha');
+    expect(ideaMarkdown(copy)).toBe('# T\n');
   });
 });
