@@ -5,6 +5,9 @@ jest.mock('@gitroom/nestjs-libraries/database/prisma/outcomes/outcomes.service',
 jest.mock('@gitroom/nestjs-libraries/database/prisma/outcomes/followups.service', () => ({
   FollowupsService: class {},
 }));
+jest.mock('@gitroom/nestjs-libraries/database/prisma/outcomes/audience.fit.service', () => ({
+  AudienceFitService: class {},
+}));
 
 import { ResultsController } from './results.controller';
 import { EngineFeatures } from '@gitroom/nestjs-libraries/services/engine.features';
@@ -15,10 +18,12 @@ const make = () => {
     getWins: jest.fn().mockResolvedValue({ wins: [] }),
   };
   const followups: any = { create: jest.fn().mockResolvedValue({}) };
+  const fit: any = { report: jest.fn(), setTags: jest.fn() };
   return {
     outcomes,
     followups,
-    controller: new ResultsController(outcomes, followups, new EngineFeatures()),
+    fit,
+    controller: new ResultsController(outcomes, followups, new EngineFeatures(), fit),
   };
 };
 
@@ -65,5 +70,19 @@ describe('ResultsController', () => {
     );
     expect(outcomes.getResults.mock.calls[0][0]).toBe('o1');
     expect(followups.create.mock.calls[0][0]).toBe('o1');
+  });
+
+  it('keeps audience fit to the In-house plan', () => {
+    const { controller, fit } = make();
+    for (const tier of ['FREE', 'TEAM', 'PRO']) {
+      const org: any = { id: 'o1', subscription: { subscriptionTier: tier } };
+      expect(() => controller.audienceFit(org)).toThrow(expect.objectContaining({ status: 403 }));
+      expect(() => controller.setPostTags(org, 'p', { tagIds: [] })).toThrow(
+        expect.objectContaining({ status: 403 })
+      );
+    }
+    expect(fit.report).not.toHaveBeenCalled();
+    controller.audienceFit({ id: 'o1', subscription: { subscriptionTier: 'ULTIMATE' } } as any);
+    expect(fit.report).toHaveBeenCalledWith('o1');
   });
 });

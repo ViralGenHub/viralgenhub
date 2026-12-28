@@ -8,6 +8,9 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { AudienceFitService } from '@gitroom/nestjs-libraries/database/prisma/outcomes/audience.fit.service';
+import { isCompanionEnabled } from '@gitroom/nestjs-libraries/services/companion.features';
+import { PostTagsDto } from '@gitroom/nestjs-libraries/dtos/outcomes/post.tags.dto';
 import { Organization, User } from '@prisma/client';
 import { GetOrgFromRequest } from '@gitroom/nestjs-libraries/user/org.from.request';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
@@ -29,7 +32,8 @@ export class ResultsController {
   constructor(
     private _outcomesService: OutcomesService,
     private _followupsService: FollowupsService,
-    private _engineFeatures: EngineFeatures
+    private _engineFeatures: EngineFeatures,
+    private _audienceFitService: AudienceFitService
   ) {}
 
   private guard(org: Organization, user: User) {
@@ -56,6 +60,28 @@ export class ResultsController {
   ) {
     this.guard(org, user);
     return this._outcomesService.getWins(org.id, query.days || 7);
+  }
+
+  private fitGuard(org: Organization) {
+    if (!isCompanionEnabled('audience_fit', org as any)) {
+      throw new HttpException({ code: 'feature_off' }, 403);
+    }
+  }
+
+  @Get('/audience-fit')
+  audienceFit(@GetOrgFromRequest() org: Organization) {
+    this.fitGuard(org);
+    return this._audienceFitService.report(org.id);
+  }
+
+  @Post('/audience-fit/:postId/tags')
+  setPostTags(
+    @GetOrgFromRequest() org: Organization,
+    @Param('postId') postId: string,
+    @Body() body: PostTagsDto
+  ) {
+    this.fitGuard(org);
+    return this._audienceFitService.setTags(org.id, postId, body.tagIds);
   }
 
   @Post('/:postId/followups')

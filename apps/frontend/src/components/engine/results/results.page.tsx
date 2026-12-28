@@ -11,12 +11,15 @@ import {
 } from '@gitroom/frontend/components/engine/results/use.results';
 import { ResultsTable } from '@gitroom/frontend/components/engine/results/results.table';
 import { ChannelFilterDropdown } from '@gitroom/frontend/components/launches/channel.filter';
+import { useUser } from '@gitroom/frontend/components/layout/user.context';
+import { AudienceFitPanel } from '@gitroom/frontend/components/engine/results/audience.fit.panel';
 import { OwnWinCard } from '@gitroom/frontend/components/engine/results/own.win.card';
 
 const PERIODS = [7, 30, 90];
 
 export const ResultsPage: FC = () => {
   const t = useT();
+  const user = useUser();
   const [days, setDays] = useState(30);
   const [integrationId, setIntegrationId] = useState('');
   const { data: integrations } = useIntegrationList();
@@ -52,6 +55,8 @@ export const ResultsPage: FC = () => {
           ))}
         </Select>
       </div>
+
+      {user?.engineUi?.audienceFit && <AudienceFitPanel />}
 
       {!!wins?.wins?.length && (
         <div className="flex flex-col gap-[8px]">

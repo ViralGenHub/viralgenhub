@@ -5,11 +5,13 @@ import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/po
 import { EngineFeatures } from '@gitroom/nestjs-libraries/services/engine.features';
 import {
   engagementsOf,
+  FIT_AGE,
   isStorySettings,
   noNumbersReason,
   normaliseMetrics,
   OUTCOME_AGES,
 } from '@gitroom/nestjs-libraries/database/prisma/outcomes/outcome.metrics';
+import { isCompanionEnabled } from '@gitroom/nestjs-libraries/services/companion.features';
 
 export const MIN_BASELINE_N = 5;
 export const OWN_WIN_RATIO = 3;
@@ -53,10 +55,11 @@ export const isOwnWin = (ageHours: number, ratio: number | null) =>
 export const dueAges = (
   publishDate: Date,
   now: Date,
-  existing: { ageHours: number; status: string }[]
+  existing: { ageHours: number; status: string }[],
+  ages: readonly number[] = OUTCOME_AGES
 ) => {
   const due: number[] = [];
-  for (const age of OUTCOME_AGES) {
+  for (const age of ages) {
     const at = publishDate.getTime() + age * HOUR;
     if (at > now.getTime()) {
       continue;
@@ -132,7 +135,13 @@ export class OutcomesService {
     const due: { postId: string; ageHours: number }[] = [];
     for (const post of posts) {
       const provider = post.integration.providerIdentifier;
-      for (const ageHours of dueAges(post.publishDate, now, post.outcomes)) {
+      const ages = isCompanionEnabled('audience_fit', {
+        id: post.organizationId,
+        subscription: post.organization?.subscription,
+      })
+        ? [...OUTCOME_AGES, FIT_AGE]
+        : OUTCOME_AGES;
+      for (const ageHours of dueAges(post.publishDate, now, post.outcomes, ages)) {
         if (due.length >= limit) {
           return due;
         }
@@ -149,7 +158,10 @@ export class OutcomesService {
 
   async snapshot(postId: string, ageHours: number, now = new Date()) {
     const post = await this._outcomesRepository.getPostForSnapshot(postId);
-    if (!post || !(OUTCOME_AGES as readonly number[]).includes(ageHours)) {
+    if (
+      !post ||
+      !([...OUTCOME_AGES, FIT_AGE] as number[]).includes(ageHours)
+    ) {
       return 'skipped';
     }
     const existing = await this._outcomesRepository.findOutcome(

@@ -1,6 +1,8 @@
 import { AnalyticsData } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 
 export const OUTCOME_AGES = [1, 24, 72, 168] as const;
+// the extra snapshot audience fit compares posts at, only for plans that have it
+export const FIT_AGE = 48;
 
 export type OutcomeNumbers = {
   views: number | null;

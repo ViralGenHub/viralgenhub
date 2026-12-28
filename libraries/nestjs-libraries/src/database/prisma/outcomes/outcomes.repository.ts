@@ -73,6 +73,13 @@ export class OutcomesRepository {
         publishDate: true,
         integration: { select: { providerIdentifier: true } },
         outcomes: { select: { ageHours: true, status: true } },
+        organization: {
+          select: {
+            subscription: {
+              select: { subscriptionTier: true, deletedAt: true },
+            },
+          },
+        },
       },
     });
   }
