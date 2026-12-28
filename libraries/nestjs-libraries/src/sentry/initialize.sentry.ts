@@ -56,8 +56,9 @@ export const initializeSentry = (appName: string, allowLogs = false) => {
         nodeProfilingIntegration(),
         Sentry.consoleLoggingIntegration({ levels: ['log', 'info', 'warn', 'error', 'debug', 'assert', 'trace'] }),
         Sentry.openAIIntegration({
-          recordInputs: true,
-          recordOutputs: true,
+          // prompts can hold viewers' comments and customers' drafts: never send them to error tracking
+          recordInputs: false,
+          recordOutputs: false,
         }),
       ],
       tracesSampler: ({ name, attributes, normalizedRequest, inheritOrSampleWith }) => {
