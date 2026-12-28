@@ -27,6 +27,8 @@ import {
 
 const IDEA_TAG_COLOR = '#612bd3';
 const YOUTUBE_RETENTION_DAYS = 30;
+const PURGE_BATCH = 100;
+const PURGED_TOPIC = 'Idea from a YouTube video';
 
 const escapeHtml = (s: string) =>
   s
@@ -51,6 +53,51 @@ export const starterText = (idea: {
     return `Write our angle on: ${idea.topic}`;
   }
   return claim || idea.topic;
+};
+
+// What is left of a YouTube idea after 30 days without a sync: every field that
+// came from the API, or was worked out from it, goes. Our own topic and claim
+// stay unless they are the source's title repeated.
+export const purgedIdeaData = (
+  idea: IdeaRow & { deletedAt?: Date | null },
+  now: Date
+): Prisma.IdeaUncheckedUpdateManyInput => {
+  const hook = norm(idea.sourceHook);
+  const provenance = (idea.provenance || {}) as Record<string, any>;
+  return {
+    sourceUrl: null,
+    sourceChannel: null,
+    sourceOutlier: null,
+    sourcePercentile: null,
+    sourcePublishedAt: null,
+    sourceThumbnailUrl: null,
+    sourceEmbedUrl: null,
+    sourceHook: null,
+    score: null,
+    why: [],
+    factors: Prisma.DbNull,
+    analysis: Prisma.DbNull,
+    sound: Prisma.DbNull,
+    provenance: {
+      ...(provenance.engine ? { engine: provenance.engine } : {}),
+      ...(provenance.generated_at
+        ? { generated_at: provenance.generated_at }
+        : {}),
+    },
+    // the platform names are needed to approve; the odds came from view counts
+    targetPlatforms: ((idea.targetPlatforms as any[]) || []).map((t) => ({
+      platform: t?.platform,
+      transferProb: null,
+      n: 0,
+      note: '',
+    })),
+    ...(hook && norm(idea.topic) === hook ? { topic: PURGED_TOPIC } : {}),
+    ...(hook && norm(idea.claim) === hook ? { claim: null } : {}),
+    // nothing of the user's in an untouched or dropped idea: off the board
+    ...(!idea.deletedAt && (idea.status === 'NEW' || idea.status === 'DROPPED')
+      ? { deletedAt: now }
+      : {}),
+  };
 };
 
 export type IdeaUpsertResult = {
@@ -149,15 +196,28 @@ export class IdeaService {
       sourceHook: c.source.hook || null,
       lastSyncedAt: new Date(),
     };
+    const sourceData = {
+      sourceUrl: c.source.url,
+      sourceChannel: c.source.channel,
+      sourcePublishedAt: c.source.published
+        ? new Date(c.source.published)
+        : null,
+    };
 
     if (existing) {
       if (existing.status !== 'NEW' && !existing.deletedAt) {
         // the board belongs to the user: once an idea has moved on (approved,
-        // made, posted, dropped) the engine leaves it alone; only the sync
-        // clock moves so the stale-purge does not take it
-        await this._ideaRepository.update(orgId, existing.id, {
-          lastSyncedAt: refreshed.lastSyncedAt,
-        });
+        // made, posted, dropped) the engine leaves topic, claim, score and
+        // targets alone. The sync clock moves so the stale-purge does not take
+        // it, so for YouTube the source data is renewed with it (30-day rule)
+        const { score, expiresAt, targetPlatforms, ...apiData } = refreshed;
+        await this._ideaRepository.update(
+          orgId,
+          existing.id,
+          c.source.platform.toLowerCase() === 'youtube'
+            ? { ...apiData, ...sourceData }
+            : { lastSyncedAt: refreshed.lastSyncedAt }
+        );
         return {
           id: existing.id,
           externalId: c.id,
@@ -168,19 +228,20 @@ export class IdeaService {
       }
       // still NEW (or revived): the engine's latest wording and numbers win.
       // never overwrites status, feedback or dropReason
-      await this._ideaRepository.update(orgId, existing.id, {
-        ...refreshed,
-        topic: c.topic,
-        claim: c.claim,
-        sourceUrl: c.source.url,
-        sourceChannel: c.source.channel,
-        sourcePublishedAt: c.source.published
-          ? new Date(c.source.published)
-          : null,
-        formatClass: c.format_class,
-        blueprintRef: c.blueprint_ref,
-        deletedAt: null,
-      });
+      await this._ideaRepository.update(
+        orgId,
+        existing.id,
+        {
+          ...refreshed,
+          ...sourceData,
+          topic: c.topic,
+          claim: c.claim,
+          formatClass: c.format_class,
+          blueprintRef: c.blueprint_ref,
+          deletedAt: null,
+        },
+        true
+      );
       return { id: existing.id, externalId: c.id, action: 'updated' };
     }
 
@@ -198,9 +259,7 @@ export class IdeaService {
       topic: c.topic,
       claim: c.claim,
       sourcePlatform: c.source.platform.toLowerCase(),
-      sourceUrl: c.source.url,
-      sourceChannel: c.source.channel,
-      sourcePublishedAt: c.source.published ? new Date(c.source.published) : null,
+      ...sourceData,
       formatClass: c.format_class,
       blueprintRef: c.blueprint_ref,
       ...refreshed,
@@ -279,10 +338,29 @@ export class IdeaService {
     }
   }
 
+  // run daily by ideaPurgeWorkflow
   async purgeStaleIdeas(now = new Date()) {
-    return this._ideaRepository.purgeStale(
-      dayjs(now).subtract(YOUTUBE_RETENTION_DAYS, 'day').toDate()
-    );
+    const before = dayjs(now).subtract(YOUTUBE_RETENTION_DAYS, 'day').toDate();
+    let purged = 0;
+    let afterId = '';
+    for (;;) {
+      const rows = await this._ideaRepository.listStaleYoutube(
+        before,
+        afterId,
+        PURGE_BATCH
+      );
+      for (const row of rows) {
+        purged += await this._ideaRepository.purgeRow(
+          row,
+          before,
+          purgedIdeaData(row, now)
+        );
+      }
+      if (rows.length < PURGE_BATCH) {
+        return purged;
+      }
+      afterId = rows[rows.length - 1].id;
+    }
   }
 
   // ---- approve > draft -----------------------------------------------------

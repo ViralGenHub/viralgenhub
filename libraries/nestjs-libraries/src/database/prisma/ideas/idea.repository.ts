@@ -125,14 +125,20 @@ export class IdeaRepository {
     return this._idea.model.idea.create({ data, select: ideaSelect });
   }
 
-  // org id in the where clause: an id from another org never matches
+  // org id in the where clause: an id from another org never matches.
+  // includeDeleted is for reviving a purged idea the engine pushed again
   async update(
     orgId: string,
     id: string,
-    data: Prisma.IdeaUncheckedUpdateManyInput
+    data: Prisma.IdeaUncheckedUpdateManyInput,
+    includeDeleted = false
   ) {
     const res = await this._idea.model.idea.updateMany({
-      where: { id, organizationId: orgId, deletedAt: null },
+      where: {
+        id,
+        organizationId: orgId,
+        ...(includeDeleted ? {} : { deletedAt: null }),
+      },
       data,
     });
     return res.count;
@@ -205,21 +211,49 @@ export class IdeaRepository {
     });
   }
 
-  // YouTube 30-day rule: stale ideas lose the source-derived numbers
-  async purgeStale(before: Date) {
-    const res = await this._idea.model.idea.updateMany({
+  // YouTube 30-day rule, all workspaces: rows not synced since `before` that
+  // still hold source data, or are untouched and still on the board. A row
+  // that has been purged no longer matches. Follow-up ideas are made from the
+  // user's own posts, not from the engine, and are left alone.
+  listStaleYoutube(before: Date, afterId: string, take: number) {
+    return this._idea.model.idea.findMany({
       where: {
-        deletedAt: null,
+        id: { gt: afterId },
         sourcePlatform: 'youtube',
         lastSyncedAt: { lt: before },
+        NOT: { externalId: { startsWith: 'followup:' } },
+        OR: [
+          { deletedAt: null, status: { in: ['NEW', 'DROPPED'] } },
+          { sourceUrl: { not: null } },
+          { sourceChannel: { not: null } },
+          { sourceOutlier: { not: null } },
+          { sourcePercentile: { not: null } },
+          { sourcePublishedAt: { not: null } },
+          { sourceThumbnailUrl: { not: null } },
+          { sourceEmbedUrl: { not: null } },
+          { sourceHook: { not: null } },
+          { score: { not: null } },
+          { factors: { not: Prisma.AnyNull } },
+          { analysis: { not: Prisma.AnyNull } },
+          { sound: { not: Prisma.AnyNull } },
+        ],
       },
-      data: {
-        sourceOutlier: null,
-        sourcePercentile: null,
-        sourceChannel: null,
-        sourceUrl: null,
-        deletedAt: new Date(),
-      },
+      orderBy: { id: 'asc' },
+      take,
+      select: { ...ideaSelect, deletedAt: true },
+    });
+  }
+
+  // does nothing if the engine refreshed the row, or the user moved it, since
+  // it was read
+  async purgeRow(
+    row: { id: string; status: IdeaRow['status'] },
+    before: Date,
+    data: Prisma.IdeaUncheckedUpdateManyInput
+  ) {
+    const res = await this._idea.model.idea.updateMany({
+      where: { id: row.id, status: row.status, lastSyncedAt: { lt: before } },
+      data,
     });
     return res.count;
   }

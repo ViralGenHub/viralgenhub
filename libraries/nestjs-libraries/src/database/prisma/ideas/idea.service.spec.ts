@@ -41,9 +41,9 @@ const makeRepo = () => {
       ideas.push(row);
       return row;
     },
-    update: async (org: string, id: string, d: Row) => {
+    update: async (org: string, id: string, d: Row, includeDeleted = false) => {
       const row = ideas.find((i) => i.id === id && i.organizationId === org);
-      if (!row) return 0;
+      if (!row || (row.deletedAt && !includeDeleted)) return 0;
       Object.assign(row, d);
       return 1;
     },
@@ -54,6 +54,30 @@ const makeRepo = () => {
         (i) =>
           i.organizationId === org && ['APPROVED', 'MADE'].includes(i.status)
       ),
+    listStaleYoutube: async (before: Date, afterId: string, take: number) =>
+      ideas
+        .filter(
+          (i) =>
+            i.id > afterId &&
+            i.sourcePlatform === 'youtube' &&
+            i.lastSyncedAt < before &&
+            !i.externalId.startsWith('followup:') &&
+            ((!i.deletedAt && ['NEW', 'DROPPED'].includes(i.status)) ||
+              i.sourceUrl ||
+              i.sourceHook ||
+              i.score != null)
+        )
+        .sort((a, b) => (a.id < b.id ? -1 : 1))
+        .slice(0, take)
+        .map((i) => ({ ...i })),
+    purgeRow: async (r: Row, before: Date, d: Row) => {
+      const row = ideas.find(
+        (i) => i.id === r.id && i.status === r.status && i.lastSyncedAt < before
+      );
+      if (!row) return 0;
+      Object.assign(row, d);
+      return 1;
+    },
     findCustomerByName: async () => null,
     getCustomer: async () => ({ id: 'c1', name: 'Example Brand' }),
     findIntegrations: async (org: string, f: any) =>
@@ -448,5 +472,106 @@ describe('IdeaService status moves', () => {
     expect(repo.ideas[0]).toMatchObject({ status: 'DROPPED', dropReason: 'off_niche' });
     await service.updateStatus('orgA', 'i1', { status: 'new' });
     expect(repo.ideas[0]).toMatchObject({ status: 'NEW', dropReason: null });
+  });
+});
+
+describe('IdeaService.purgeStaleIdeas (YouTube 30-day rule)', () => {
+  const NOW = new Date('2026-12-31T00:00:00Z');
+  const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86400000);
+  const youtube = (over: Row = {}): Row => ({
+    sourcePlatform: 'youtube',
+    sourceUrl: 'https://example.com/v/1',
+    sourceChannel: 'Example Channel',
+    sourceOutlier: 5.2,
+    sourcePercentile: 98,
+    sourcePublishedAt: daysAgo(40),
+    sourceThumbnailUrl: 'https://i.ytimg.com/vi/a/b.jpg',
+    sourceEmbedUrl: 'https://www.youtube.com/embed/a',
+    sourceHook: 'Their title',
+    score: 0.8,
+    why: ['5.2x its channel'],
+    factors: { outlier: { value: 1, weight: 1, reason: '5.2x' } },
+    analysis: { belief: 'x' },
+    sound: { summary: 'x' },
+    provenance: { engine: 'e', generated_at: 'g', inputs: ['video a'] },
+    lastSyncedAt: daysAgo(31),
+    ...over,
+  });
+  const cleared = {
+    sourceUrl: null,
+    sourceChannel: null,
+    sourceOutlier: null,
+    sourcePercentile: null,
+    sourcePublishedAt: null,
+    sourceThumbnailUrl: null,
+    sourceEmbedUrl: null,
+    sourceHook: null,
+    score: null,
+    why: [],
+    provenance: { engine: 'e', generated_at: 'g' },
+    targetPlatforms: [{ platform: 'tiktok', transferProb: null, n: 0, note: '' }],
+  };
+
+  it('purges at 31 days and not at 29', async () => {
+    const { repo, service } = make();
+    seedIdea(repo, youtube({ id: 'i1' }));
+    seedIdea(repo, youtube({ id: 'i2', lastSyncedAt: daysAgo(29) }));
+    expect(await service.purgeStaleIdeas(NOW)).toBe(1);
+    expect(repo.ideas[0]).toMatchObject({ ...cleared, deletedAt: NOW });
+    expect(repo.ideas[1]).toMatchObject({ sourceHook: 'Their title', deletedAt: null });
+  });
+
+  it.each(['APPROVED', 'MADE', 'POSTED'])(
+    'keeps a %s idea with our own words, without the source data',
+    async (status) => {
+      const { repo, service } = make();
+      seedIdea(repo, youtube({ status, draftGroup: 'g1' }));
+      await service.purgeStaleIdeas(NOW);
+      expect(repo.ideas[0]).toMatchObject({
+        ...cleared,
+        status,
+        draftGroup: 'g1',
+        topic: 'Example topic',
+        claim: 'Example claim',
+        deletedAt: null,
+      });
+    }
+  );
+
+  it('soft-deletes a dropped idea and removes a title repeated as our words', async () => {
+    const { repo, service } = make();
+    seedIdea(repo, youtube({ id: 'i1', status: 'DROPPED' }));
+    seedIdea(repo, youtube({ id: 'i2', status: 'MADE', topic: 'their  TITLE', claim: 'Their title' }));
+    await service.purgeStaleIdeas(NOW);
+    expect(repo.ideas[0].deletedAt).toBe(NOW);
+    expect(repo.ideas[1]).toMatchObject({ topic: 'Idea from a YouTube video', claim: null });
+  });
+
+  it('works through batches, runs twice without harm, and leaves other sources', async () => {
+    const { repo, service } = make();
+    for (let n = 0; n < 250; n++) {
+      seedIdea(repo, youtube({ id: `y${1000 + n}`, status: n % 2 ? 'NEW' : 'APPROVED' }));
+    }
+    seedIdea(repo, youtube({ id: 'z1', sourcePlatform: 'tiktok' }));
+    seedIdea(repo, youtube({ id: 'z2', externalId: 'followup:sequel_idea:p1' }));
+    expect(await service.purgeStaleIdeas(NOW)).toBe(250);
+    expect(await service.purgeStaleIdeas(NOW)).toBe(0);
+    expect(repo.ideas.slice(250).every((i: Row) => i.sourceUrl && !i.deletedAt)).toBe(true);
+  });
+
+  it('revives a purged idea the engine pushes again, and renews an approved one', async () => {
+    const { repo, service } = make();
+    await service.upsertContract('orgA', contract());
+    await service.upsertContract('orgA', contract({ id: 'oe_example_youtube_0123456788' }));
+    repo.ideas[1].status = 'APPROVED';
+    for (const i of repo.ideas) i.lastSyncedAt = daysAgo(31);
+    await service.purgeStaleIdeas(NOW);
+    await service.upsertContract('orgA', contract());
+    await service.upsertContract('orgA', contract({ id: 'oe_example_youtube_0123456788' }));
+    for (const i of repo.ideas) {
+      expect(i).toMatchObject({ deletedAt: null, sourceUrl: 'https://example.com/v/1' });
+      expect(i.lastSyncedAt.getTime()).not.toBe(daysAgo(31).getTime());
+    }
+    expect(repo.ideas[1].status).toBe('APPROVED');
   });
 });
