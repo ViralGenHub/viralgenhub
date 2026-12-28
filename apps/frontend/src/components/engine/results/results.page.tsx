@@ -13,6 +13,7 @@ import { ResultsTable } from '@gitroom/frontend/components/engine/results/result
 import { ChannelFilterDropdown } from '@gitroom/frontend/components/launches/channel.filter';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { AudienceFitPanel } from '@gitroom/frontend/components/engine/results/audience.fit.panel';
+import { PageTidyPanel } from '@gitroom/frontend/components/engine/results/page.tidy.panel';
 import { OwnWinCard } from '@gitroom/frontend/components/engine/results/own.win.card';
 
 const PERIODS = [7, 30, 90];
@@ -57,6 +58,7 @@ export const ResultsPage: FC = () => {
       </div>
 
       {user?.engineUi?.audienceFit && <AudienceFitPanel />}
+      {user?.engineUi?.pageTidy && <PageTidyPanel />}
 
       {!!wins?.wins?.length && (
         <div className="flex flex-col gap-[8px]">

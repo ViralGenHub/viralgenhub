@@ -2247,3 +2247,18 @@ model CommentChannel {
 
   @@index([organizationId])
 }
+
+// Every post hidden or unhidden by the page tidy-up, and who approved it.
+model PageTidyAction {
+  id             String   @id @default(uuid())
+  organizationId String
+  integrationId  String
+  externalPostId String
+  action         String
+  status         String
+  reasons        String?
+  userId         String
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, integrationId, createdAt])
+}

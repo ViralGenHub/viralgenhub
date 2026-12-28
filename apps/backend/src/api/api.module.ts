@@ -59,6 +59,7 @@ import { FarcasterProvider } from '@gitroom/backend/services/auth/providers/farc
 import { WalletProvider } from '@gitroom/backend/services/auth/providers/wallet.provider';
 import { OauthProvider } from '@gitroom/backend/services/auth/providers/oauth.provider';
 import { CommentsController } from '@gitroom/backend/api/routes/comments.controller';
+import { PageTidyController } from '@gitroom/backend/api/routes/page.tidy.controller';
 import { ResultsController } from '@gitroom/backend/api/routes/results.controller';
 import { SecurityController } from '@gitroom/backend/api/routes/security.controller';
 import { StepUpGuard } from '@gitroom/backend/services/auth/step.up.guard';
@@ -90,6 +91,7 @@ const authenticatedController = [
   AdminInsightsController,
   ResultsController,
   CommentsController,
+  PageTidyController,
   SecurityController,
 ];
 @Module({

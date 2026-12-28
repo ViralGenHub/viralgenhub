@@ -352,3 +352,63 @@ export const likeComment = async (
   );
   return { value: true, warning: res.warning };
 };
+
+// --- Facebook Page posts, for the tidy-up check. Hiding only: nothing here
+// deletes anything.
+
+export interface PagePost {
+  id: string;
+  message: string;
+  createdAt: Date;
+  hidden: boolean;
+  url: string | null;
+  reactions: number;
+  comments: number;
+  shares: number;
+}
+
+export const listPagePosts = async (ctx: PlatformContext) => {
+  const { items, warning, truncated } = await pages(
+    ctx,
+    metaUrl(ctx, `${encodeURIComponent(ctx.ownId)}/published_posts`, {
+      fields:
+        'id,message,created_time,is_hidden,permalink_url,shares,reactions.limit(0).summary(true),comments.limit(0).summary(true)',
+      limit: '100',
+    })
+  );
+  return {
+    warning,
+    truncated,
+    posts: items.map(
+      (p): PagePost => ({
+        id: String(p.id),
+        message: String(p.message || ''),
+        createdAt: new Date(p.created_time),
+        hidden: !!p.is_hidden,
+        url: p.permalink_url || null,
+        reactions: Number(p.reactions?.summary?.total_count || 0),
+        comments: Number(p.comments?.summary?.total_count || 0),
+        shares: Number(p.shares?.count || 0),
+      })
+    ),
+  };
+};
+
+// Changes the post's timeline visibility and reads is_hidden back.
+export const setPagePostHidden = async (
+  ctx: PlatformContext,
+  postId: string,
+  hidden: boolean
+): Promise<PlatformResult<boolean>> => {
+  const id = encodeURIComponent(postId);
+  const written = await call(
+    ctx,
+    metaUrl(ctx, id),
+    jsonPost({ timeline_visibility: hidden ? 'hidden' : 'normal' })
+  );
+  const read = await call(ctx, metaUrl(ctx, id, { fields: 'is_hidden' }));
+  return {
+    value: !!read.value.is_hidden === hidden,
+    warning: written.warning || read.warning,
+  };
+};

@@ -115,6 +115,9 @@ export class AccountPurgeRepository {
         await tx.commentChannel.deleteMany({
           where: { organizationId: orgId },
         });
+        await tx.pageTidyAction.deleteMany({
+          where: { organizationId: orgId },
+        });
         await tx.commentSend.deleteMany({
           where: { organizationId: orgId },
         });
