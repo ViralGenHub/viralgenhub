@@ -35,6 +35,8 @@ export interface PlatformContext {
   ownId: string;
   ownHandle?: string | null;
   fetch?: typeof fetch;
+  // told before each call that costs platform quota
+  onQuota?: (units: number) => Promise<unknown>;
 }
 
 export interface PlatformResult<T> {
@@ -82,6 +84,9 @@ export const usageWarning = (headers: Headers | undefined): string | null => {
   return null;
 };
 
+// Instagram stores "page token___user token".
+const metaToken = (ctx: PlatformContext) => ctx.token.split('___')[0];
+
 const call = async (
   ctx: PlatformContext,
   url: string,
@@ -89,8 +94,19 @@ const call = async (
 ): Promise<PlatformResult<any>> => {
   let response: Response;
   let body: any;
+  // Meta tokens go in a header, never in the URL: error tracking records URLs
+  const request =
+    ctx.provider === 'youtube'
+      ? init
+      : {
+          ...init,
+          headers: {
+            ...(init?.headers as Record<string, string>),
+            Authorization: `Bearer ${metaToken(ctx)}`,
+          },
+        };
   try {
-    response = await (ctx.fetch || fetch)(url, init);
+    response = await (ctx.fetch || fetch)(url, request);
     body = await response.json();
   } catch (e) {
     throw new PlatformError('The platform could not be reached');
@@ -111,23 +127,28 @@ const metaHost = (provider: CommentProvider) =>
     ? 'graph.instagram.com'
     : 'graph.facebook.com';
 
-// Instagram stores "page token___user token".
-const metaToken = (ctx: PlatformContext) => ctx.token.split('___')[0];
-
 const metaUrl = (
   ctx: PlatformContext,
   path: string,
   params: Record<string, string> = {}
 ) =>
-  `https://${metaHost(ctx.provider)}/${META_GRAPH_API_VERSION}/${path}?${new URLSearchParams(
-    { ...params, access_token: metaToken(ctx) }
-  ).toString()}`;
+  `https://${metaHost(ctx.provider)}/${META_GRAPH_API_VERSION}/${path}${
+    Object.keys(params).length ? `?${new URLSearchParams(params)}` : ''
+  }`;
 
-// paging.next is followed only when it points back at the same API host
-const nextPage = (ctx: PlatformContext, next: unknown): string | null =>
-  typeof next === 'string' && next.startsWith(`https://${metaHost(ctx.provider)}/`)
-    ? next
-    : null;
+// paging.next is followed only when it points back at the same API host, and
+// without the token Meta writes into it
+const nextPage = (ctx: PlatformContext, next: unknown): string | null => {
+  if (
+    typeof next !== 'string' ||
+    !next.startsWith(`https://${metaHost(ctx.provider)}/`)
+  ) {
+    return null;
+  }
+  const url = new URL(next);
+  url.searchParams.delete('access_token');
+  return url.toString();
+};
 
 const pages = async (ctx: PlatformContext, first: string) => {
   const items: any[] = [];
@@ -247,6 +268,8 @@ const listYoutube = async (
   let pageToken = '';
   let truncated = false;
   for (let i = 0; i < MAX_PAGES; i++) {
+    // commentThreads.list and comments.list cost 1 unit each
+    await ctx.onQuota?.(1);
     const res = await call(
       ctx,
       `${YT}/commentThreads?${new URLSearchParams({
@@ -269,6 +292,7 @@ const listYoutube = async (
       let replies = thread.replies?.comments || [];
       // the thread only carries a few replies; read them all when there are more
       if ((thread.snippet.totalReplyCount || 0) > replies.length) {
+        await ctx.onQuota?.(1);
         const all = await call(
           ctx,
           `${YT}/comments?${new URLSearchParams({

@@ -46,8 +46,8 @@ describe('comment platform adapter (mocked APIs)', () => {
     ]);
     const list = await listComments(ctx('instagram', fn, 'page___user'), 'm1');
     expect(list.comments.map((c) => [c.threadId, c.isOurs])).toEqual([['c1', false], ['c1', true]]);
-    expect(fn.mock.calls[0][0]).toContain('access_token=page');
-    expect(fn.mock.calls[0][0]).not.toContain('___');
+    expect(fn.mock.calls[0][0]).not.toContain('access_token');
+    expect((fn.mock.calls[0][1] as any).headers.Authorization).toBe('Bearer page');
   });
 
   it('reads every YouTube reply when a thread has more than it returns', async () => {
