@@ -60,6 +60,10 @@ import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validatio
 import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
 import { Button } from '@gitroom/react/form/button';
 import { ChevronUpIcon } from '@gitroom/frontend/components/ui/icons';
+import {
+  isFromIdea,
+  visibleTags,
+} from '@gitroom/frontend/components/engine/ideas/idea.tags';
 
 // Extend dayjs with necessary plugins
 extend(isSameOrAfter);
@@ -1311,6 +1315,13 @@ const CalendarItem: FC<{
   } = props;
   const { disableXAnalytics } = useVariables();
   const user = useUser();
+  const tags = visibleTags(post.tags, (p) => p.tag.name);
+  const tagColor = tags[0]?.tag?.color;
+  const tagText = tags.length
+    ? tags.map((p) => p.tag.name).join(', ')
+    : isFromIdea((post.tags || []).map((p) => p.tag.name))
+    ? t('vgh_from_idea', 'From an idea')
+    : '';
   const showCreationMethodBadge =
     user?.impersonate &&
     post.creationMethod &&
@@ -1401,22 +1412,22 @@ const CalendarItem: FC<{
           display === 'month' && 'mobile:hidden'
         )}
         style={{
-          backgroundColor: post?.tags?.[0]?.tag?.color,
+          backgroundColor: tagColor,
         }}
       >
         <div
           className={clsx(
-            post?.tags?.[0]?.tag?.color ? 'text-shadow-tags' : '',
-            'group-hover:hidden cursor-pointer'
+            tagColor ? 'text-shadow-tags' : '',
+            'group-hover:hidden cursor-pointer min-w-0 truncate'
           )}
         >
-          {post.tags.map((p) => p.tag.name).join(', ')}
+          {tagText}
         </div>
         {copyDebugJson && (
           <div
             className={clsx(
               'hidden group-hover:block hover:underline cursor-pointer',
-              post?.tags?.[0]?.tag?.color && 'text-shadow-tags'
+              tagColor && 'text-shadow-tags'
             )}
             data-tooltip-id="tooltip"
             data-tooltip-content={t('vgh_copy_debug', 'Copy post debug JSON')}
@@ -1432,7 +1443,7 @@ const CalendarItem: FC<{
             <div
               className={clsx(
                 'hidden group-hover:block hover:underline cursor-pointer',
-                post?.tags?.[0]?.tag?.color && 'mix-blend-difference'
+                tagColor && 'mix-blend-difference'
               )}
               data-tooltip-id="tooltip"
               data-tooltip-content={t('vgh_open_published', 'Open the published post')}
@@ -1448,7 +1459,7 @@ const CalendarItem: FC<{
           <div
             className={clsx(
               'hidden group-hover:block hover:underline cursor-pointer',
-              post?.tags?.[0]?.tag?.color && 'text-shadow-tags'
+              tagColor && 'text-shadow-tags'
             )}
             data-tooltip-id="tooltip"
             data-tooltip-content={t('vgh_select_published', 'Select the published post')}
@@ -1461,7 +1472,7 @@ const CalendarItem: FC<{
           <div
             className={clsx(
               'hidden group-hover:block hover:underline cursor-pointer',
-              post?.tags?.[0]?.tag?.color && 'text-shadow-tags'
+              tagColor && 'text-shadow-tags'
             )}
             data-tooltip-id="tooltip"
             data-tooltip-content={t('vgh_post_stats', 'Post statistics')}
@@ -1477,7 +1488,7 @@ const CalendarItem: FC<{
           <div
             className={clsx(
               'hidden group-hover:block hover:underline cursor-pointer',
-              post?.tags?.[0]?.tag?.color && 'text-shadow-tags'
+              tagColor && 'text-shadow-tags'
             )}
             data-tooltip-id="tooltip"
             data-tooltip-content={t(
@@ -1493,7 +1504,7 @@ const CalendarItem: FC<{
         <div
           className={clsx(
             'hidden group-hover:block hover:underline cursor-pointer',
-            post?.tags?.[0]?.tag?.color && 'text-shadow-tags'
+            tagColor && 'text-shadow-tags'
           )}
           data-tooltip-id="tooltip"
           data-tooltip-content={t('vgh_preview_post', 'Preview post')}
@@ -1505,7 +1516,7 @@ const CalendarItem: FC<{
         <div
           className={clsx(
             'hidden group-hover:block hover:underline cursor-pointer',
-            post?.tags?.[0]?.tag?.color && 'text-shadow-tags'
+            tagColor && 'text-shadow-tags'
           )}
           data-tooltip-id="tooltip"
           data-tooltip-content={t('vgh_duplicate_post', 'Duplicate post')}
@@ -1517,7 +1528,7 @@ const CalendarItem: FC<{
         <div
           className={clsx(
             'hidden group-hover:block hover:underline cursor-pointer text-red-500',
-            post?.tags?.[0]?.tag?.color && 'text-shadow-tags'
+            tagColor && 'text-shadow-tags'
           )}
           data-tooltip-id="tooltip"
           data-tooltip-content={t('vgh_delete_post_tip', 'Delete post')}

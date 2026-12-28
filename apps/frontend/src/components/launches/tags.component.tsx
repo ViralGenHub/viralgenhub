@@ -11,6 +11,7 @@ import { uniqBy } from 'lodash';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useClickOutside } from '@mantine/hooks';
 import clsx from 'clsx';
+import { visibleTags } from '@gitroom/frontend/components/engine/ideas/idea.tags';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import {
   TagIcon,
@@ -71,6 +72,8 @@ export const TagsComponentInner: FC<{
     })
   );
   const modals = useModals();
+  // tagValue keeps every tag; only what is drawn leaves the internal ones out
+  const shown = visibleTags<any>(tagValue, (p) => p.name || p.value);
 
   const ref = useClickOutside(() => {
     if (!isOpen || !allowClose) {
@@ -235,7 +238,7 @@ export const TagsComponentInner: FC<{
   if (list) {
     return (
       <div className="flex flex-col gap-[12px]">
-        {(data?.tags || []).map((p: any) => (
+        {visibleTags<any>(data?.tags, (p) => p.name).map((p: any) => (
           <div
             onClick={toggleTag(p)}
             key={p.name}
@@ -285,19 +288,19 @@ export const TagsComponentInner: FC<{
           <TagIcon />
         </div>
         <div className="cursor-pointer flex gap-[4px]">
-          {tagValue.length === 0 ? (
+          {shown.length === 0 ? (
             t('add_new_tag', 'Add New Tag')
           ) : (
             <>
               <div
                 className="h-full flex justify-center items-center px-[8px] rounded-[4px]"
-                style={{ backgroundColor: tagValue[0].color }}
+                style={{ backgroundColor: shown[0].color }}
               >
                 <span className="text-shadow-tags text-[#fff]">
-                  {tagValue[0].name}
+                  {shown[0].name}
                 </span>
               </div>
-              {tagValue.length > 1 ? <span>+{tagValue.length - 1}</span> : null}
+              {shown.length > 1 ? <span>+{shown.length - 1}</span> : null}
             </>
           )}
         </div>
@@ -307,7 +310,7 @@ export const TagsComponentInner: FC<{
       </div>
       {isOpen && (
         <div className="z-[300] absolute start-0 bottom-[100%] w-[240px] bg-newBgColorInner p-[12px] menu-shadow -translate-y-[10px] flex flex-col">
-          {(data?.tags || []).map((p: any) => (
+          {visibleTags<any>(data?.tags, (p) => p.name).map((p: any) => (
             <div
               onClick={toggleTag(p)}
               key={p.name}
