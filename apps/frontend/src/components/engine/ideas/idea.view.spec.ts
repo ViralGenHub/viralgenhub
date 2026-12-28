@@ -18,7 +18,6 @@ import {
   ageText,
   triageKeyIgnored,
   platformList,
-  copiedFrom,
   ideaMarkdown,
   ideaPath,
   isCopy,
@@ -237,17 +236,15 @@ describe('ideas of another workspace', () => {
     expect(isElsewhere({}, 'a')).toBe(false);
   });
 
-  it('a copy says where it came from and claims no source', () => {
+  it('a copy claims no source', () => {
     const copy = idea({
       topic: 'T',
       sourcePlatform: 'workspace',
       sourceChannel: null,
       sourceUrl: null,
       why: [],
-      provenance: { origin: { workspaceName: 'Alpha' } },
     });
     expect(isCopy(copy)).toBe(true);
-    expect(copiedFrom(copy)).toBe('Alpha');
     expect(ideaMarkdown(copy)).toBe('# T\n');
   });
 });

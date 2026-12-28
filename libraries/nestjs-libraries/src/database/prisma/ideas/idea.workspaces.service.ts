@@ -226,13 +226,13 @@ export class IdeaWorkspacesService {
     }
     const idea = await this._ideaService.get(from.id, ideaId);
     const origin = (idea.provenance as any)?.origin;
+    // ids only: the target's members may not know the origin workspace
     const root =
       origin?.type === 'workspace_copy'
         ? origin
         : {
             type: 'workspace_copy',
             workspaceId: from.id,
-            workspaceName: from.name,
             ideaId: idea.id,
           };
     // sent back to where it started: the original is already there

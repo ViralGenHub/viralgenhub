@@ -6,7 +6,6 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
   DROP_REASONS,
   expiryView,
-  copiedFrom,
   IdeaItem,
   IdeaWorkspace,
   isCopy,
@@ -219,9 +218,7 @@ export const IdeaCard: FC<{
 
       {copy ? (
         <div className="text-textItemBlur">
-          {t('ideas_ws_copied_from', 'Copied from {{workspace}}', {
-            workspace: copiedFrom(idea),
-          })}
+          {t('ideas_ws_copied', 'Copied from another workspace')}
         </div>
       ) : (
         <>

@@ -6,7 +6,6 @@ import {
   DROP_REASONS,
   FACTOR_LABELS,
   balanceText,
-  copiedFrom,
   IdeaItem,
   IdeaWorkspace,
   isCopy,
@@ -225,9 +224,7 @@ export const IdeaDetail: FC<{
 
       {isCopy(idea) ? (
         <div className="text-textItemBlur">
-          {t('ideas_ws_copied_from', 'Copied from {{workspace}}', {
-            workspace: copiedFrom(idea),
-          })}
+          {t('ideas_ws_copied', 'Copied from another workspace')}
         </div>
       ) : (
         <>

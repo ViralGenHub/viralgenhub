@@ -37,7 +37,6 @@ export type IdeaItem = {
     engine?: string;
     generated_at?: string;
     inputs?: string[];
-    origin?: { workspaceName?: string } | null;
   } | null;
   feedback: string | null;
   draftGroup: string | null;
@@ -78,9 +77,6 @@ export const ideaPath = (
 // copied from another of the user's workspaces: no source video, no score
 export const isCopy = (idea: Pick<IdeaItem, 'sourcePlatform'>) =>
   idea.sourcePlatform === 'workspace';
-
-export const copiedFrom = (idea: Pick<IdeaItem, 'provenance'>) =>
-  idea.provenance?.origin?.workspaceName || '';
 
 export type IdeaSection = {
   name: string;

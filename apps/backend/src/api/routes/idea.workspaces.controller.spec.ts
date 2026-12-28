@@ -447,7 +447,6 @@ describe('Ideas across workspaces', () => {
         origin: {
           type: 'workspace_copy',
           workspaceId: 'A',
-          workspaceName: 'Alpha',
           ideaId: idea.id,
         },
       },
