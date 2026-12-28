@@ -249,6 +249,65 @@ export class CommentsRepository {
     });
   }
 
+  // PENDING or SENT replies to one comment
+  repliesTo(integrationId: string, targetId: string) {
+    return this._send.model.commentSend.findMany({
+      where: {
+        integrationId,
+        targetId,
+        kind: 'reply',
+        status: { in: ['SENT', 'PENDING'] },
+      },
+      select: { status: true, createdAt: true, dedupeKey: true },
+    });
+  }
+
+  repliesOnPost(integrationId: string, postId: string) {
+    return this._send.model.commentSend.count({
+      where: {
+        integrationId,
+        postId,
+        kind: 'reply',
+        status: { in: ['SENT', 'PENDING'] },
+      },
+    });
+  }
+
+  // One automatic run per channel at a time, across processes. The update is a
+  // single statement, so only one caller can get it.
+  async lockChannel(
+    integrationId: string,
+    token: string,
+    now: Date,
+    until: Date
+  ) {
+    const taken = await this._channel.model.commentChannel.updateMany({
+      where: {
+        integrationId,
+        OR: [{ lockedUntil: null }, { lockedUntil: { lt: now } }],
+      },
+      data: { lockToken: token, lockedUntil: until },
+    });
+    return taken.count === 1;
+  }
+
+  // false when the lock was lost to another run
+  async keepLock(integrationId: string, token: string, until: Date) {
+    const kept = await this._channel.model.commentChannel.updateMany({
+      where: { integrationId, lockToken: token },
+      data: { lockedUntil: until },
+    });
+    return kept.count === 1;
+  }
+
+  unlockChannel(integrationId: string, token: string) {
+    return this._channel.model.commentChannel.updateMany({
+      where: { integrationId, lockToken: token },
+      data: { lockToken: null, lockedUntil: null },
+    });
+  }
+
+  // no `take`: comments waiting on a temporary limit must not hide newer ones
   autoCandidates(organizationId: string, integrationId: string, since: Date) {
     return this._item.model.commentItem.findMany({
       where: {
@@ -260,7 +319,6 @@ export class CommentsRepository {
         commentedAt: { gte: since },
       },
       orderBy: { commentedAt: 'asc' },
-      take: 50,
     });
   }
 

@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { HttpException, Injectable } from '@nestjs/common';
 import dayjs from 'dayjs';
 import { CommentChannel, CommentItem, Integration } from '@prisma/client';
@@ -8,6 +8,9 @@ import { CommentSuggestService } from '@gitroom/nestjs-libraries/database/prisma
 import { capReason } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.caps';
 import {
   classifyComment,
+  isCriticism,
+  isSensitive,
+  looksLikeInstruction,
   looksNonEnglish,
 } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.rules';
 import { PlatformContext, safeMessage } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.platform';
@@ -27,12 +30,33 @@ const AUTO_POST_DAYS = 14;
 const AUTO_POSTS = 10;
 const MAX_PER_RUN = 2;
 const MAX_COMMENT_AGE_HOURS = 24;
+// longer than a run takes; renewed before each send
+const LOCK_MS = 30 * 60000;
 
 // Never instant: 4 to 40 minutes, the same every time for one comment.
 export const delayMinutes = (externalId: string) =>
   4 + (parseInt(createHash('sha1').update(externalId).digest('hex').slice(0, 6), 16) % 37);
 
 const simple = (category: string) => category === 'question' || category === 'thanks';
+
+// The reply would sit in a thread, or answer a person, that needs a human:
+// any viewer comment in the thread, and anything its author wrote on the post.
+export const screened = (item: CommentItem, onPost: CommentItem[]) =>
+  onPost
+    .filter(
+      (c) =>
+        !c.isOurs &&
+        (c.threadId === item.threadId ||
+          (!!item.authorKey && c.authorKey === item.authorKey))
+    )
+    .some(
+      (c) =>
+        c.category === 'sensitive' ||
+        c.category === 'criticism' ||
+        isSensitive(c.text) ||
+        isCriticism(c.text) ||
+        looksLikeInstruction(c.text)
+    );
 
 @Injectable()
 export class CommentAutoService {
@@ -100,14 +124,39 @@ export class CommentAutoService {
     return { saved: true };
   }
 
+  // A plan or workspace that lost the feature is opted out, so that getting it
+  // back never resumes sending by itself.
+  private async switchOffIneligible() {
+    for (const setting of await this._repository.enabledChannels()) {
+      const org = await this._repository.organizationPlan(setting.organizationId);
+      if (!isCompanionEnabled('auto', org)) {
+        await this._repository.stopChannel(
+          setting.organizationId,
+          setting.integrationId,
+          'Automatic replies are no longer part of this workspace'
+        );
+      }
+    }
+  }
+
   async run(now = new Date()) {
     let sent = 0;
+    await this.switchOffIneligible();
     if (!autoAllowedOnServer()) {
       return { sent };
     }
     for (const setting of await this._repository.enabledChannels()) {
+      const token = randomUUID();
       try {
-        sent += await this.runChannel(setting, now);
+        const until = new Date(now.getTime() + LOCK_MS);
+        if (!(await this._repository.lockChannel(setting.integrationId, token, now, until))) {
+          continue;
+        }
+        try {
+          sent += await this.runChannel(setting, now, token);
+        } finally {
+          await this._repository.unlockChannel(setting.integrationId, token);
+        }
       } catch (e) {
         // never names or comment text
         console.warn(`automatic replies skipped a channel: ${safeMessage((e as Error).message)}`);
@@ -116,7 +165,18 @@ export class CommentAutoService {
     return { sent };
   }
 
-  private async runChannel(setting: CommentChannel, now: Date) {
+  // one look per comment: a model is not asked again every 15 minutes
+  private checked(item: CommentItem, now: Date) {
+    return this._repository.updateItem(item.organizationId, item.id, {
+      autoCheckedAt: now,
+    });
+  }
+
+  private postItems(integration: Integration, postId: string) {
+    return this._repository.itemsForPost(integration.organizationId, integration.id, postId);
+  }
+
+  private async runChannel(setting: CommentChannel, now: Date, token: string) {
     const { organizationId, integrationId } = setting;
     // the plan is checked here too: a downgrade stops it without anyone's help
     const org = await this._repository.organizationPlan(organizationId);
@@ -163,18 +223,36 @@ export class CommentAutoService {
       )
     );
     let sent = 0;
+    const byPost = new Map<string, CommentItem[]>();
     for (const item of candidates) {
       if (sent >= MAX_PER_RUN) {
         break;
       }
+      // not marked: these can become answerable later
       if (
         truncated.has(item.postId) ||
-        !item.text ||
-        !simple(classifyComment(item.text)) ||
-        looksNonEnglish(item.text) ||
         item.commentedAt.getTime() + delayMinutes(item.externalId) * 60000 > now.getTime()
       ) {
         continue;
+      }
+      if (!byPost.has(item.postId)) {
+        byPost.set(item.postId, await this.postItems(integration, item.postId));
+      }
+      // never answerable: marked, so they are not looked at again
+      if (
+        !item.text ||
+        !item.authorKey ||
+        !simple(classifyComment(item.text)) ||
+        looksNonEnglish(item.text) ||
+        screened(item, byPost.get(item.postId)!) ||
+        (await this._repository.repliesTo(integrationId, item.externalId)).length
+      ) {
+        await this.checked(item, now);
+        continue;
+      }
+      const until = new Date(Date.now() + LOCK_MS);
+      if (!(await this._repository.keepLock(integrationId, token, until))) {
+        break;
       }
       const outcome = await this.answer(ctx!, integration, item, org, now);
       if (outcome === 'sent') {
@@ -216,6 +294,7 @@ export class CommentAutoService {
         authorKey: item.authorKey,
         followUp,
         hitMode: !!setting?.hitMode,
+        onPost: await this._repository.repliesOnPost(integration.id, item.postId),
       },
       now
     );
@@ -240,9 +319,12 @@ export class CommentAutoService {
         itemId: item.id,
         monthlyLimit: suggestionLimit(org),
         now,
+        auto: true,
       });
     } catch (e) {
       if (e instanceof HttpException) {
+        // the comment or its post is gone
+        await this.checked(item, now);
         return 'skip';
       }
       await this._commentsService.platformTrouble(integration, safeMessage((e as Error).message));
@@ -251,15 +333,22 @@ export class CommentAutoService {
     if (draft.reason === 'limit' || draft.reason === 'ai_off' || draft.reason === 'ai_error') {
       return 'stop';
     }
-    // one look per comment: a model is not asked again every 15 minutes
-    await this._repository.updateItem(integration.organizationId, item.id, { autoCheckedAt: now });
+    if (draft.truncated) {
+      return 'skip';
+    }
     if (
       !draft.suggestion ||
-      draft.truncated ||
       !simple(draft.category) ||
+      !simple(draft.modelCategory || 'other') ||
       draft.category !== classifyComment(draft.item.text) ||
-      (draft.category === 'question' && !draft.answerableFromPost)
+      // English only, and only when the model is sure of it
+      draft.language?.trim().toLowerCase() !== 'en' ||
+      !!draft.translation ||
+      (draft.category === 'question' && !draft.answerableFromPost) ||
+      // the thread was reread for the draft
+      screened(draft.item, await this.postItems(integration, draft.item.postId))
     ) {
+      await this.checked(item, now);
       return 'skip';
     }
     // one-click off and the limits are read again, right before sending
@@ -270,6 +359,8 @@ export class CommentAutoService {
     if (await this.capped(integration, draft.item, now)) {
       return 'skip';
     }
+    // marked before sending: an unclear outcome is never tried again
+    await this.checked(item, now);
     try {
       await this._commentsService.send({
         ctx,
@@ -278,7 +369,6 @@ export class CommentAutoService {
         kind: 'reply',
         mode: 'auto',
         text: draft.suggestion,
-        dedupeKey: `auto:${integration.id}:${draft.item.externalId}`,
       });
     } catch (e) {
       // a platform error has already stopped the channel

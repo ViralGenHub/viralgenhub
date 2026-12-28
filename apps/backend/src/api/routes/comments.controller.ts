@@ -84,7 +84,7 @@ export class CommentsController {
     @Body() body: ReplyCommentDto
   ) {
     this.guard(org);
-    return this._commentsService.reply(org.id, user.id, id, body.text);
+    return this._commentsService.reply(org.id, user.id, id, body.text, body.confirm);
   }
 
   // Drafts only: a person still has to press send.

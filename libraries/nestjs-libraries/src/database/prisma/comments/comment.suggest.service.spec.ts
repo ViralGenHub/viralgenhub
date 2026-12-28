@@ -18,6 +18,7 @@ const answer = (over: object = {}) => ({
   answered_by_other_viewer: false,
   answerable_from_post: true,
   translation: null,
+  language: 'en',
   reply: 'All 292 known ones, as the post says.',
   ...over,
 });
@@ -40,6 +41,13 @@ const make = (text = 'How many moons?', hoursAgo = 1, model: any = answer(), ext
 
 describe('suggested replies', () => {
   const realFetch = global.fetch;
+  const prevOrgs = process.env.COMPANION_ORGS;
+  beforeAll(() => {
+    process.env.COMPANION_ORGS = 'o1,o2';
+  });
+  afterAll(() => {
+    process.env.COMPANION_ORGS = prevOrgs;
+  });
   afterEach(() => {
     global.fetch = realFetch;
   });

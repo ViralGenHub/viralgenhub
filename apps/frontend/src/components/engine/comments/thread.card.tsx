@@ -165,7 +165,25 @@ const CommentRow: FC<{
               disabled={busy || !text.trim()}
               onClick={() =>
                 run(async () => {
-                  await request(`/comments/${comment.id}/reply`, { text });
+                  try {
+                    await request(`/comments/${comment.id}/reply`, { text });
+                  } catch (e) {
+                    if (
+                      (e as Error).message !== 'already_replied' ||
+                      !window.confirm(
+                        t(
+                          'comments_reply_again',
+                          'This comment already has a reply from you. Send another one?'
+                        )
+                      )
+                    ) {
+                      throw e;
+                    }
+                    await request(`/comments/${comment.id}/reply`, {
+                      text,
+                      confirm: true,
+                    });
+                  }
                   setText('');
                   setOpen(false);
                   refresh();

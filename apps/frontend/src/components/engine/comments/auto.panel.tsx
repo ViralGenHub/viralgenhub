@@ -54,7 +54,7 @@ export const AutoPanel: FC = () => {
           {data.serverEnabled
             ? t(
                 'comments_auto_about',
-                'Only simple questions your post answers, and thanks. At most 6 an hour and 30 a day for each channel.'
+                'Only simple English questions your post answers, and thanks. At most 6 an hour and 30 a day for each channel, and 12 ever under one post.'
               )
             : t('comments_auto_server_off', 'Automatic replies are switched off on this server. Nothing is sent.')}
         </div>
@@ -80,7 +80,7 @@ export const AutoPanel: FC = () => {
                   post('/comments/auto', { integrationId: c.id, enabled: c.autoEnabled, hitMode: e.target.checked })
                 }
               />
-              {t('comments_auto_hit', 'Hit mode (up to 40 on one post)')}
+              {t('comments_auto_hit_limit', 'Hit mode (raises the limit for one post from 12 to the channel’s daily limit of 30)')}
             </label>
             {c.stoppedReason && (
               <span className="text-red-400">

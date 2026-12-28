@@ -28,6 +28,10 @@ export const POST_WINDOW_DAYS = 90;
 export const POSTS_PER_SYNC = 25;
 export const SYNC_COOLDOWN_MS = 60000;
 export const MAX_REPLY_LENGTH = 1000;
+// a reply still PENDING after this is taken to have been lost, not on its way
+export const PENDING_STALE_MS = 10 * 60000;
+// how long our own reply is kept while the platform does not list it yet
+export const LISTING_LAG_MS = 60 * 60000;
 
 export const retentionCutoff = (now = new Date()) =>
   dayjs(now).subtract(RETENTION_DAYS, 'day').toDate();
@@ -101,6 +105,14 @@ export class CommentsService {
     }
     return {
       provider: integration.providerIdentifier as PlatformContext['provider'],
+      // every read of YouTube comments costs shared daily quota
+      onQuota: async (units: number) => {
+        if (ioRedis) {
+          await recordYoutubeUsage(ioRedis as any, integration.organizationId, {
+            units,
+          });
+        }
+      },
       token,
       ownId: integration.internalId,
       ownHandle: integration.profile,
@@ -139,7 +151,13 @@ export class CommentsService {
     }
     if (!list.truncated) {
       // deleted on the platform means deleted here
-      const gone = existing.filter((e) => !seen.has(e.externalId)).map((e) => e.id);
+      const gone = existing
+        .filter((e) => !seen.has(e.externalId))
+        .filter(
+          (e) =>
+            !(e.isOurs && now.getTime() - e.createdAt.getTime() < LISTING_LAG_MS)
+        )
+        .map((e) => e.id);
       if (gone.length) {
         await this._repository.deleteItems(organizationId, gone);
       }
@@ -312,19 +330,53 @@ export class CommentsService {
     return item;
   }
 
-  // Sends one reply and logs it. The log row is written first with a unique
-  // key, so the same reply can never go out twice.
+  // The unique key for the next reply to a comment. A comment that already has
+  // one (sent or on its way) takes another only when a person confirms it; two
+  // racing sends compute the same key, so only one gets in.
+  private async replyKey(
+    integrationId: string,
+    targetId: string,
+    confirmed: boolean
+  ) {
+    const prior = await this._repository.repliesTo(integrationId, targetId);
+    if (prior.length && !confirmed) {
+      throw new HttpException({ code: 'already_replied' }, 409);
+    }
+    const fresh = Date.now() - PENDING_STALE_MS;
+    if (prior.some((p) => p.status === 'PENDING' && p.createdAt.getTime() > fresh)) {
+      throw new HttpException({ code: 'reply_in_progress' }, 409);
+    }
+    const numbers = prior.map((p) =>
+      p.dedupeKey?.startsWith('reply:') ? Number(p.dedupeKey.split(':').pop()) : 0
+    );
+    const next = prior.length ? Math.max(...numbers) + 1 : 0;
+    return `reply:${integrationId}:${targetId}:${next}`;
+  }
+
+  // Sends one reply or like and logs it. The log row is written first with a
+  // unique key, so the same one can never go out twice.
   async send(params: {
     ctx: PlatformContext;
     integration: Integration;
     item: CommentItem;
     kind: 'reply' | 'like';
     mode: 'manual' | 'auto';
-    dedupeKey: string;
+    // likes only: replies are keyed by the comment they answer
+    dedupeKey?: string;
+    // a person asked for a further reply to an answered comment
+    confirm?: boolean;
     text?: string;
     userId?: string;
   }) {
     const { ctx, integration, item, kind, mode, text } = params;
+    const dedupeKey =
+      kind === 'reply'
+        ? await this.replyKey(
+            integration.id,
+            item.externalId,
+            mode === 'manual' && !!params.confirm
+          )
+        : params.dedupeKey!;
     let log: { id: string };
     try {
       log = await this._repository.createSend({
@@ -338,11 +390,14 @@ export class CommentsService {
         status: 'PENDING',
         text: text || null,
         userId: params.userId || null,
-        dedupeKey: params.dedupeKey,
+        dedupeKey,
       });
     } catch (e) {
       if ((e as any)?.code === 'P2002') {
-        throw new HttpException({ code: 'already_sent' }, 409);
+        throw new HttpException(
+          { code: kind === 'reply' ? 'already_replied' : 'already_sent' },
+          409
+        );
       }
       throw e;
     }
@@ -407,7 +462,13 @@ export class CommentsService {
     }
   }
 
-  async reply(organizationId: string, userId: string, id: string, raw: string) {
+  async reply(
+    organizationId: string,
+    userId: string,
+    id: string,
+    raw: string,
+    confirm = false
+  ) {
     const item = await this.item(organizationId, id);
     const integration = await this.channel(organizationId, item.integrationId);
     const text = String(raw || '').trim();
@@ -422,7 +483,7 @@ export class CommentsService {
       mode: 'manual',
       text,
       userId,
-      dedupeKey: `manual:${integration.id}:${item.externalId}:${hash(text)}`,
+      confirm,
     });
   }
 

@@ -2244,6 +2244,9 @@ model CommentChannel {
   enabledAt      DateTime?
   stoppedReason  String?
   stoppedAt      DateTime?
+  // held by the one automatic run working on this channel
+  lockToken      String?
+  lockedUntil    DateTime?
 
   @@index([organizationId])
 }

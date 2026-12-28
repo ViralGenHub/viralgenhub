@@ -41,6 +41,8 @@ export interface Suggestion {
   readyAt?: Date;
   // only meaningful to the automatic mode
   answerableFromPost?: boolean;
+  modelCategory?: CommentCategory;
+  language?: string | null;
 }
 
 export const usageMonth = (now = new Date()) => now.toISOString().slice(0, 7);
@@ -61,6 +63,8 @@ export class CommentSuggestService {
     itemId: string;
     monthlyLimit: number;
     now?: Date;
+    // a draft nobody will read before it is sent is held to the post alone
+    auto?: boolean;
   }): Promise<Suggestion & { item: CommentItem; truncated: boolean }> {
     const { ctx, integration, monthlyLimit } = params;
     const now = params.now || new Date();
@@ -104,7 +108,11 @@ export class CommentSuggestService {
       return { ...out, item, truncated: synced.truncated };
     };
 
-    if (thread.some((c) => c.isOurs && c.commentedAt >= item.commentedAt)) {
+    // our own log counts too: the platform listing can lag behind a reply
+    if (
+      thread.some((c) => c.isOurs && c.commentedAt >= item.commentedAt) ||
+      (await this._repository.repliesTo(integration.id, item.externalId)).length
+    ) {
       return done({ reason: 'already_answered' });
     }
     if (category === 'spam') {
@@ -145,7 +153,12 @@ export class CommentSuggestService {
 
     category = strictestCategory(category, answer.category);
     const translation = answer.translation?.slice(0, 1000) || null;
-    const base = { translation, answerableFromPost: answer.answerable_from_post };
+    const base = {
+      translation,
+      answerableFromPost: answer.answerable_from_post,
+      modelCategory: answer.category,
+      language: answer.language,
+    };
     if (category === 'sensitive' || category === 'spam') {
       return done({ ...base, reason: category });
     }
@@ -161,6 +174,7 @@ export class CommentSuggestService {
     const problems = replyProblems(answer.reply, {
       known: [postText, ...thread.map((c) => c.text || '')].join(' '),
       recentReplies,
+      ...(params.auto ? { postOnly: postText } : {}),
     });
     if (problems.length) {
       return done({ ...base, reason: 'rejected' });
@@ -173,8 +187,14 @@ export class CommentSuggestService {
     const integration = await this._commentsService.channel(organizationId, item.integrationId);
     try {
       const ctx = await this._commentsService.context(integration);
-      const { item: _item, answerableFromPost, truncated, ...out } =
-        await this.prepare({ ctx, integration, itemId: id, monthlyLimit, now });
+      const {
+        item: _item,
+        answerableFromPost,
+        modelCategory,
+        language,
+        truncated,
+        ...out
+      } = await this.prepare({ ctx, integration, itemId: id, monthlyLimit, now });
       return out;
     } catch (e) {
       if (e instanceof HttpException) {

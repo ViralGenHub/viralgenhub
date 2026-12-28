@@ -22,6 +22,11 @@ export class ReplyCommentDto {
   @MinLength(1)
   @MaxLength(1000)
   text: string;
+
+  // send another reply to a comment that already has one
+  @IsOptional()
+  @IsBoolean()
+  confirm?: boolean;
 }
 
 export class AutoChannelDto {

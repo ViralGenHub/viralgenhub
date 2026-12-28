@@ -1,11 +1,13 @@
 // Limits on automatic replies, per channel. In code on purpose: changing one
 // is a release, not a setting. "Day" and "hour" are rolling windows. Replies a
-// person sent from the inbox count too, so the two together stay quiet.
+// person sent from the inbox count too, so the two together stay quiet. The
+// per-post limits cover the post's whole life; the daily channel limit always
+// wins.
 export const CAPS = {
   perDay: 30,
-  perPostDay: 12,
-  // a post that takes off: only the per-post limit rises
-  hitPerPostDay: 40,
+  perPost: 12,
+  // a post that takes off: only the per-post limit rises, to the daily limit
+  hitPerPost: 30,
   perHour: 6,
   perPersonDay: 1,
   perPersonFollowUpDay: 3,
@@ -26,6 +28,8 @@ export const capReason = (
     authorKey: string | null;
     followUp: boolean;
     hitMode: boolean;
+    // every reply ever sent under this post
+    onPost: number;
   },
   now = new Date()
 ): CapReason | null => {
@@ -38,8 +42,7 @@ export const capReason = (
   if (since(1).length >= CAPS.perHour) {
     return 'hour';
   }
-  const perPost = next.hitMode ? CAPS.hitPerPostDay : CAPS.perPostDay;
-  if (day.filter((s) => s.postId === next.postId).length >= perPost) {
+  if (next.onPost >= (next.hitMode ? CAPS.hitPerPost : CAPS.perPost)) {
     return 'post';
   }
   // someone we cannot tell apart is never answered automatically

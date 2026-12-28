@@ -17,14 +17,16 @@ import { ago, fbComment, world } from './comments.spec.setup';
 
 const sent = (n: number, minutesAgo: number, postId = 'p', authorKey = 'x') =>
   Array.from({ length: n }, (_, i) => ({ createdAt: ago(minutesAgo / 60), postId, authorKey: `${authorKey}${i}` }));
-const next = { postId: 'p', authorKey: 'me', followUp: false, hitMode: false };
+const next = { postId: 'p', authorKey: 'me', followUp: false, hitMode: false, onPost: 0 };
 
 describe('automatic reply limits', () => {
   it('holds 6 an hour, 30 a day and 12 a post; hit mode raises only the post limit', () => {
     expect(capReason(sent(5, 10), next)).toBeNull();
     expect(capReason(sent(6, 10), next)).toBe('hour');
-    expect(capReason(sent(12, 120), next)).toBe('post');
-    expect(capReason(sent(12, 120), { ...next, hitMode: true })).toBeNull();
+    expect(capReason(sent(5, 120), { ...next, onPost: 12 })).toBe('post');
+    expect(capReason(sent(5, 120), { ...next, onPost: 12, hitMode: true })).toBeNull();
+    // the daily channel limit wins: a hit post cannot go past it
+    expect(capReason([], { ...next, onPost: 30, hitMode: true })).toBe('post');
     expect(capReason(sent(30, 120, 'other'), { ...next, hitMode: true })).toBe('day');
     expect(capReason(sent(30, 25 * 60), next)).toBeNull();
   });
@@ -47,6 +49,7 @@ const make = (comments: [string, string][], opts: { post?: any; model?: object }
       answered_by_other_viewer: false,
       answerable_from_post: true,
       translation: null,
+      language: 'en',
       reply: 'All 292 known ones, as the post says.',
       ...opts.model,
     })),
@@ -70,6 +73,7 @@ describe('automatic replies', () => {
   const prev = { ...process.env };
   beforeEach(() => {
     process.env.COMMENT_AUTO_ENABLED = 'true';
+    process.env.COMPANION_ORGS = 'o1,o2';
   });
   afterEach(() => {
     global.fetch = realFetch;
