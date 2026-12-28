@@ -84,6 +84,8 @@ describe('AccountPurgeRepository.purgeOrganization', () => {
       'autoPost',
       'notifications',
       'thirdParty',
+      'aiCall',
+      'brandVoice',
     ]) {
       expect(order).toContain(model);
     }
