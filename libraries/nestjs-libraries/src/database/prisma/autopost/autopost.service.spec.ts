@@ -17,6 +17,16 @@ jest.mock(
   '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service',
   () => ({ IntegrationService: class {} })
 );
+const mockFailures = new Map<string, number>();
+jest.mock('@gitroom/nestjs-libraries/redis/redis.service', () => ({
+  ioRedis: {
+    incr: async (key: string) => {
+      mockFailures.set(key, (mockFailures.get(key) || 0) + 1);
+      return mockFailures.get(key);
+    },
+    expire: async () => 1,
+  },
+}));
 jest.mock('nestjs-temporal-core', () => ({ TemporalService: class {} }));
 jest.mock(
   '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service',
@@ -31,6 +41,7 @@ jest.mock('@gitroom/nestjs-libraries/dtos/webhooks/webhook.url.validator', () =>
 }));
 
 import {
+  AUTOPOST_GIVE_UP_AFTER,
   AutopostService,
   feedItemsToHandle,
   fetchPublicText,
@@ -176,14 +187,14 @@ describe('feed items', () => {
     expect(urls(feedItemsToHandle(feed, ''))).toEqual([9]);
   });
 
-  it('takes everything newer than the marker, oldest first, five at a time', () => {
-    expect(urls(feedItemsToHandle(feed, feed[6].url))).toEqual([4, 5, 6, 7, 8]);
+  it('takes everything newer than the marker, oldest first, three at a time', () => {
+    expect(urls(feedItemsToHandle(feed, feed[6].url))).toEqual([4, 5, 6]);
     expect(urls(feedItemsToHandle(feed, item(8).url))).toEqual([9]);
     expect(urls(feedItemsToHandle(feed, item(9).url))).toEqual([]);
   });
 
-  it('takes only the newest five when the marker has left the feed', () => {
-    expect(urls(feedItemsToHandle(feed, 'https://example.com/gone'))).toEqual([5, 6, 7, 8, 9]);
+  it('takes only the newest three when the marker has left the feed', () => {
+    expect(urls(feedItemsToHandle(feed, 'https://example.com/gone'))).toEqual([7, 8, 9]);
   });
 });
 
@@ -242,6 +253,7 @@ describe('AutopostService.startAutopost', () => {
 
   const fetchMock = jest.fn();
   beforeEach(() => {
+    mockFailures.clear();
     delete process.env.STRIPE_PUBLISHABLE_KEY;
     fetchMock.mockReset();
     fetchMock.mockImplementation(async () =>
@@ -254,7 +266,8 @@ describe('AutopostService.startAutopost', () => {
   it('drafts every newer item and the rest on the next run', async () => {
     const { service, row, posts } = make('https://example.com/1');
     await service.startAutopost('a1');
-    expect(drafted(posts)).toEqual([2, 3, 4, 5, 6]);
+    expect(drafted(posts)).toEqual([2, 3, 4]);
+    await service.startAutopost('a1');
     await service.startAutopost('a1');
     await service.startAutopost('a1');
     expect(drafted(posts)).toEqual([2, 3, 4, 5, 6, 7, 8]);
@@ -271,6 +284,22 @@ describe('AutopostService.startAutopost', () => {
     posts.createPost.mockClear();
     await service.startAutopost('a1');
     expect(drafted(posts)).toEqual([7, 8]);
+  });
+
+  it('passes over an item only after about a day of failures', async () => {
+    const { service, row, posts } = make('https://example.com/6');
+    posts.createPost.mockImplementation(async (_o: string, body: any) => {
+      if (body.posts[0].value[0].content.endsWith('/7')) {
+        throw new Error('bad item');
+      }
+      return [];
+    });
+    for (let i = 1; i < AUTOPOST_GIVE_UP_AFTER; i++) {
+      await expect(service.startAutopost('a1')).rejects.toThrow('bad item');
+    }
+    expect(row.lastUrl).toBe('https://example.com/6');
+    await service.startAutopost('a1');
+    expect(row.lastUrl).toBe('https://example.com/8');
   });
 
   it.each(['STANDARD', undefined])(

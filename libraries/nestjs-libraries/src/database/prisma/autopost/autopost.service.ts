@@ -26,6 +26,7 @@ import {
 import { isSafePublicHttpsUrl } from '@gitroom/nestjs-libraries/dtos/webhooks/webhook.url.validator';
 import { ssrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { pricing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 const parser = new Parser();
 
@@ -81,7 +82,12 @@ export async function fetchPublicText(url: string): Promise<string> {
   throw new Error('Too many redirects');
 }
 
-export const AUTOPOST_MAX_PER_RUN = 5;
+// few enough, with a model call and a picture each, to finish inside the
+// activity's ten minutes
+export const AUTOPOST_MAX_PER_RUN = 3;
+// about a day: hourly runs of three attempts. An item that has failed this
+// often is passed over so it does not hold back every newer one
+export const AUTOPOST_GIVE_UP_AFTER = 72;
 
 export type FeedItem = { url: string; date?: string; description: string };
 
@@ -514,13 +520,24 @@ export class AutopostService {
     // one at a time: the marker moves after each draft, so a failure or a crash
     // carries on from the last one made
     for (const load of due) {
-      await app.invoke({
-        messages: [],
-        id,
-        body: getPost,
-        load,
-        integrations: integrationsToSend,
-      });
+      try {
+        await app.invoke({
+          messages: [],
+          id,
+          body: getPost,
+          load,
+          integrations: integrationsToSend,
+        });
+      } catch (err) {
+        const key = `autopost:failed:${id}:${load.url}`;
+        const failures = await ioRedis.incr(key);
+        await ioRedis.expire(key, 7 * 24 * 60 * 60);
+        if (failures < AUTOPOST_GIVE_UP_AFTER) {
+          throw err;
+        }
+        console.log(`Autopost ${id}: passed over an item that kept failing`);
+        await this._autopostsRepository.updateUrl(id, load.url);
+      }
     }
   }
 }
