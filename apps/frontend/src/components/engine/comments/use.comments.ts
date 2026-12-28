@@ -41,7 +41,9 @@ export const useJsonRequest = () => {
     );
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(data?.message || data?.code || 'request_failed');
+      throw new Error(
+        data?.message || data?.code || 'We could not reach the server. Please try again in a minute.'
+      );
     }
     return data;
   }, []);

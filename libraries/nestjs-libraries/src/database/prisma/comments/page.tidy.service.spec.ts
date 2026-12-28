@@ -67,7 +67,7 @@ describe('page tidy-up', () => {
 
   it('stops the batch at the first error', async () => {
     const { service, fetch, actions } = make({ error: { message: 'no' } }, 400);
-    await expect(service.hide('o1', 'u', 'i1', ['1_90', '1_91'])).rejects.toMatchObject({ status: 502 });
+    await expect(service.hide('o1', 'u', 'i1', ['1_90', '1_91'])).rejects.toMatchObject({ status: 424 });
     expect(fetch.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
     expect(actions.rows).toEqual([expect.objectContaining({ status: 'FAILED' })]);
   });
