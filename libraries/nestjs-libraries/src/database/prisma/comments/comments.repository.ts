@@ -31,7 +31,9 @@ export class CommentsRepository {
     private _send: PrismaRepository<'commentSend'>,
     private _post: PrismaRepository<'post'>,
     private _integration: PrismaRepository<'integration'>,
-    private _usage: PrismaRepository<'commentUsage'>
+    private _usage: PrismaRepository<'commentUsage'>,
+    private _channel: PrismaRepository<'commentChannel'>,
+    private _organization: PrismaRepository<'organization'>
   ) {}
 
   listChannels(organizationId: string) {
@@ -167,6 +169,98 @@ export class CommentsRepository {
     await this._usage.model.commentUsage.updateMany({
       where: { organizationId, month },
       data: { used: { increment: -1 } },
+    });
+  }
+
+  async organizationPlan(organizationId: string) {
+    return this._organization.model.organization.findFirst({
+      where: { id: organizationId },
+      select: {
+        id: true,
+        subscription: { select: { subscriptionTier: true, deletedAt: true } },
+      },
+    });
+  }
+
+  channelSettings(organizationId: string) {
+    return this._channel.model.commentChannel.findMany({ where: { organizationId } });
+  }
+
+  channelSetting(organizationId: string, integrationId: string) {
+    return this._channel.model.commentChannel.findFirst({
+      where: { organizationId, integrationId },
+    });
+  }
+
+  enabledChannels() {
+    return this._channel.model.commentChannel.findMany({ where: { autoEnabled: true } });
+  }
+
+  saveChannelSetting(
+    organizationId: string,
+    integrationId: string,
+    data: {
+      autoEnabled: boolean;
+      hitMode: boolean;
+      enabledAt?: Date | null;
+      stoppedReason?: string | null;
+      stoppedAt?: Date | null;
+    }
+  ) {
+    return this._channel.model.commentChannel.upsert({
+      where: { integrationId },
+      create: { organizationId, integrationId, ...data },
+      update: data,
+    });
+  }
+
+  allChannelsOff(organizationId: string) {
+    return this._channel.model.commentChannel.updateMany({
+      where: { organizationId },
+      data: { autoEnabled: false },
+    });
+  }
+
+  stopChannel(organizationId: string, integrationId: string, reason: string) {
+    return this._channel.model.commentChannel.updateMany({
+      where: { organizationId, integrationId, autoEnabled: true },
+      data: { autoEnabled: false, stoppedReason: reason, stoppedAt: new Date() },
+    });
+  }
+
+  sendLog(organizationId: string, take: number) {
+    return this._send.model.commentSend.findMany({
+      where: { organizationId },
+      orderBy: { createdAt: 'desc' },
+      take,
+    });
+  }
+
+  // PENDING counts too: a reply on its way must not be overtaken
+  repliesSince(integrationId: string, since: Date) {
+    return this._send.model.commentSend.findMany({
+      where: {
+        integrationId,
+        kind: 'reply',
+        status: { in: ['SENT', 'PENDING'] },
+        createdAt: { gte: since },
+      },
+      select: { createdAt: true, postId: true, authorKey: true },
+    });
+  }
+
+  autoCandidates(organizationId: string, integrationId: string, since: Date) {
+    return this._item.model.commentItem.findMany({
+      where: {
+        organizationId,
+        integrationId,
+        isOurs: false,
+        autoCheckedAt: null,
+        category: { in: ['question', 'thanks'] },
+        commentedAt: { gte: since },
+      },
+      orderBy: { commentedAt: 'asc' },
+      take: 50,
     });
   }
 

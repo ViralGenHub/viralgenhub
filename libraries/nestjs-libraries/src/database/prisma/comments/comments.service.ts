@@ -170,6 +170,7 @@ export class CommentsService {
         externalId: remote.externalId,
         threadId: remote.threadId,
         commentedAt: remote.createdAt,
+        autoCheckedAt: null,
         liked: remote.liked,
         category,
         ...fields,
@@ -225,9 +226,14 @@ export class CommentsService {
     return { synced: true, posts: count, warning };
   }
 
-  // Overridden by the automatic mode to stop the channel.
-  async platformTrouble(_integration: Integration, _reason: string) {
-    return;
+  // The first platform error or warning turns automatic replies off for the
+  // channel. A person turns them on again.
+  async platformTrouble(integration: Integration, reason: string) {
+    await this._repository.stopChannel(
+      integration.organizationId,
+      integration.id,
+      reason.slice(0, 200)
+    );
   }
 
   async inbox(

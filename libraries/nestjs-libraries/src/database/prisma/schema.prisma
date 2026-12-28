@@ -2195,6 +2195,7 @@ model CommentItem {
   translation    String?
   suggestion     String?
   suggestionNote String?
+  autoCheckedAt  DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -2232,4 +2233,17 @@ model CommentUsage {
   used           Int    @default(0)
 
   @@id([organizationId, month])
+}
+
+// Automatic replies, opted in per channel. No row means off.
+model CommentChannel {
+  integrationId  String    @id
+  organizationId String
+  autoEnabled    Boolean   @default(false)
+  hitMode        Boolean   @default(false)
+  enabledAt      DateTime?
+  stoppedReason  String?
+  stoppedAt      DateTime?
+
+  @@index([organizationId])
 }

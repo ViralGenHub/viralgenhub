@@ -1,4 +1,4 @@
-import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { COMMENT_CATEGORIES } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.rules';
 
 export class GetCommentsDto {
@@ -22,4 +22,17 @@ export class ReplyCommentDto {
   @MinLength(1)
   @MaxLength(1000)
   text: string;
+}
+
+export class AutoChannelDto {
+  @IsString()
+  @MaxLength(100)
+  integrationId: string;
+
+  @IsBoolean()
+  enabled: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  hitMode?: boolean;
 }

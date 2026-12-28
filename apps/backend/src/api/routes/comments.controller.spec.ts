@@ -5,6 +5,9 @@ jest.mock('@gitroom/nestjs-libraries/database/prisma/comments/comments.service',
 jest.mock('@gitroom/nestjs-libraries/database/prisma/comments/comment.suggest.service', () => ({
   CommentSuggestService: class {},
 }));
+jest.mock('@gitroom/nestjs-libraries/database/prisma/comments/comment.auto.service', () => ({
+  CommentAutoService: class {},
+}));
 
 import { CommentsController } from './comments.controller';
 
@@ -16,8 +19,11 @@ const make = () => {
     reply: jest.fn(),
     like: jest.fn(),
     suggest: jest.fn(),
+    status: jest.fn(),
+    setChannel: jest.fn(),
+    offAll: jest.fn(),
   };
-  return { service, controller: new CommentsController(service, service) };
+  return { service, controller: new CommentsController(service, service, service) };
 };
 const org = (tier?: string): any => ({
   id: 'o1',
@@ -33,6 +39,9 @@ describe('CommentsController', () => {
     () => c.reply(o, user, 'k', { text: 't' }),
     () => c.like(o, user, 'k'),
     () => c.suggest(o, 'k'),
+    () => c.autoStatus(o),
+    () => c.setAuto(o, { integrationId: 'i', enabled: false }),
+    () => c.autoOff(o),
   ];
 
   it.each([undefined, 'FREE', 'STANDARD', 'TEAM', 'PRO'])(
@@ -47,6 +56,17 @@ describe('CommentsController', () => {
       }
     }
   );
+
+  it('lets only an owner or admin turn automatic replies on', () => {
+    const { controller, service } = make();
+    const member = { ...org('ULTIMATE'), users: [{ role: 'USER' }] };
+    expect(() => controller.setAuto(member, { integrationId: 'i', enabled: true })).toThrow(
+      expect.objectContaining({ status: 403 })
+    );
+    controller.setAuto(member, { integrationId: 'i', enabled: false });
+    controller.setAuto({ ...org('ULTIMATE'), users: [{ role: 'ADMIN' }] }, { integrationId: 'i', enabled: true });
+    expect(service.setChannel).toHaveBeenCalledTimes(2);
+  });
 
   it('passes the session organization on for the In-house plan', () => {
     const { controller, service } = make();

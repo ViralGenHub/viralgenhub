@@ -10,10 +10,12 @@ import {
   suggestionLimit,
 } from '@gitroom/nestjs-libraries/services/companion.features';
 import {
+  AutoChannelDto,
   GetCommentsDto,
   ReplyCommentDto,
   SyncCommentsDto,
 } from '@gitroom/nestjs-libraries/dtos/comments.dto';
+import { CommentAutoService } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.auto.service';
 import { CommentSuggestService } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.suggest.service';
 
 // Comments on the workspace's own published posts. The organization always
@@ -23,7 +25,8 @@ import { CommentSuggestService } from '@gitroom/nestjs-libraries/database/prisma
 export class CommentsController {
   constructor(
     private _commentsService: CommentsService,
-    private _suggestService: CommentSuggestService
+    private _suggestService: CommentSuggestService,
+    private _autoService: CommentAutoService
   ) {}
 
   private guard(org: Organization, feature: CompanionFeature = 'comments') {
@@ -48,6 +51,29 @@ export class CommentsController {
   sync(@GetOrgFromRequest() org: Organization, @Body() body: SyncCommentsDto) {
     this.guard(org);
     return this._commentsService.sync(org.id, body.integrationId);
+  }
+
+  @Get('/auto')
+  autoStatus(@GetOrgFromRequest() org: Organization) {
+    this.guard(org, 'auto');
+    return this._autoService.status(org.id);
+  }
+
+  // Turning it on is for the workspace owner or an admin; anyone may turn it off.
+  @Post('/auto')
+  setAuto(@GetOrgFromRequest() org: Organization, @Body() body: AutoChannelDto) {
+    this.guard(org, 'auto');
+    const role = (org as any).users?.[0]?.role;
+    if (body.enabled && role !== 'ADMIN' && role !== 'SUPERADMIN') {
+      throw new HttpException({ code: 'admin_only' }, 403);
+    }
+    return this._autoService.setChannel(org.id, body);
+  }
+
+  @Post('/auto/off')
+  autoOff(@GetOrgFromRequest() org: Organization) {
+    this.guard(org, 'auto');
+    return this._autoService.offAll(org.id);
   }
 
   @Post('/:id/reply')

@@ -9,6 +9,7 @@ import {
   useInbox,
   useJsonRequest,
 } from '@gitroom/frontend/components/engine/comments/use.comments';
+import { AutoPanel } from '@gitroom/frontend/components/engine/comments/auto.panel';
 import { ThreadCard } from '@gitroom/frontend/components/engine/comments/thread.card';
 
 const CATEGORIES = [
@@ -33,6 +34,7 @@ export const CommentsPage: FC = () => {
 
 const Inbox: FC = () => {
   const t = useT();
+  const canAuto = !!useUser()?.engineUi?.commentAuto;
   const request = useJsonRequest();
   const [integrationId, setIntegrationId] = useState('');
   const [category, setCategory] = useState('');
@@ -97,6 +99,7 @@ const Inbox: FC = () => {
         </button>
       </div>
       {!!message && <div className="text-[13px] text-red-400">{message}</div>}
+      {canAuto && <AutoPanel />}
       {isLoading && <LoadingComponent />}
       {data && !data.threads.length && (
         <div className="text-textColor/70">

@@ -40,12 +40,19 @@ export const world = () => {
   const items = fakeTable([], [['integrationId', 'externalId']]);
   const sends = fakeTable([], [['dedupeKey']]);
   const usage = fakeTable([], [['organizationId', 'month']]);
+  const channels = fakeTable([], [['integrationId']]);
+  const organizations = fakeTable([
+    { id: 'o1', subscription: { subscriptionTier: 'ULTIMATE', deletedAt: null } },
+    { id: 'o2', subscription: { subscriptionTier: 'PRO', deletedAt: null } },
+  ]);
   const repository = new CommentsRepository(
     repo('commentItem', items),
     repo('commentSend', sends),
     repo('post', posts),
     repo('integration', integrations),
-    repo('commentUsage', usage)
+    repo('commentUsage', usage),
+    repo('commentChannel', channels),
+    repo('organization', organizations)
   );
   const integrationService: any = {
     getIntegrationById: jest.fn(async (org: string, id: string) =>
@@ -53,7 +60,7 @@ export const world = () => {
     ),
   };
   const refresh: any = { refresh: jest.fn() };
-  return { repository, integrationService, refresh, integrations, posts, items, sends, usage };
+  return { repository, integrationService, refresh, integrations, posts, items, sends, usage, channels, organizations };
 };
 
 export const comment = (over: Record<string, any> = {}) => ({
@@ -71,6 +78,7 @@ export const comment = (over: Record<string, any> = {}) => ({
   liked: false,
   commentedAt: ago(1),
   createdAt: ago(1),
+  autoCheckedAt: null,
   ...over,
 });
 
