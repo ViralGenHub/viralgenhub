@@ -427,3 +427,11 @@ export const DROP_REASONS = [
   ['slow', 'ideas_drop_reason_slow', 'Too slow to make'],
   ['other', 'ideas_drop_reason_other', 'Other'],
 ] as const;
+
+// "YouTube and Instagram", "YouTube, TikTok and Instagram": each name once.
+export const platformList = (ids: string[], and = 'and') => {
+  const names = Array.from(new Set(ids.map(platformName).filter(Boolean)));
+  return names.length < 2
+    ? names.join('')
+    : `${names.slice(0, -1).join(', ')} ${and} ${names[names.length - 1]}`;
+};

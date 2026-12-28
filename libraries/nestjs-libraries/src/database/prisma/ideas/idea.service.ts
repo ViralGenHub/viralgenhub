@@ -8,6 +8,7 @@ import {
 import { CreationMethod, Prisma } from '@prisma/client';
 import dayjs from 'dayjs';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { sanitizePostContent } from '@gitroom/helpers/utils/sanitize.post.content';
 import {
   IdeaListFilter,
@@ -29,6 +30,7 @@ const IDEA_TAG_COLOR = '#612bd3';
 const YOUTUBE_RETENTION_DAYS = 30;
 const PURGE_BATCH = 100;
 const PLATFORM_SCAN_PAGE = 200;
+const APPROVE_LOCK_SECONDS = 120;
 const PURGED_TOPIC = 'Idea from a YouTube video';
 
 const escapeHtml = (s: string) =>
@@ -414,9 +416,29 @@ export class IdeaService {
     return out;
   }
 
+  // One approval of an idea at a time, so two at once cannot both make drafts
+  async approve(
+    orgId: string,
+    user: { id: string },
+    id: string,
+    body: ApproveIdeaDto
+  ) {
+    const lock = `idea:approve:${orgId}:${id}`;
+    if (
+      !(await ioRedis.set(lock, '1', 'EX', APPROVE_LOCK_SECONDS, 'NX'))
+    ) {
+      throw new ConflictException({ code: 'approve_in_progress' });
+    }
+    try {
+      return await this.makeDraft(orgId, user, id, body);
+    } finally {
+      await ioRedis.del(lock);
+    }
+  }
+
   // Creates DRAFT posts only. `type` is hard-coded 'draft': there is no
   // parameter that can change it, so this method can never schedule or publish.
-  async approve(
+  private async makeDraft(
     orgId: string,
     user: { id: string },
     id: string,
@@ -426,15 +448,22 @@ export class IdeaService {
     if (idea.status !== 'NEW' && idea.status !== 'APPROVED') {
       throw new ConflictException({ code: 'invalid_status' });
     }
-    // already drafted: create nothing, hand back the existing draft group
-    if (idea.status === 'APPROVED' && idea.draftGroup) {
-      return {
-        ideaId: id,
-        group: idea.draftGroup,
-        postIds: [] as string[],
-        skippedPlatforms: [] as string[],
-        existing: true,
-      };
+    const existingDraft = (group: string) => ({
+      ideaId: id,
+      group,
+      postIds: [] as string[],
+      platforms: [] as string[],
+      skippedPlatforms: [] as string[],
+      existing: true,
+    });
+    // already drafted: create nothing, hand back the existing draft group.
+    // If every post in it has been deleted, make a new draft
+    if (
+      idea.status === 'APPROVED' &&
+      idea.draftGroup &&
+      (await this._ideaRepository.hasPostsInGroup(orgId, idea.draftGroup))
+    ) {
+      return existingDraft(idea.draftGroup);
     }
     if (idea.expiresAt && idea.expiresAt < new Date() && !body.force) {
       throw new ConflictException({
@@ -443,11 +472,11 @@ export class IdeaService {
       });
     }
 
-    const already = new Set(
-      (
-        await this._ideaRepository.postsWithTag(orgId, `idea:${idea.externalId}`)
-      ).map((p) => p.integrationId)
+    const tagged = await this._ideaRepository.postsWithTag(
+      orgId,
+      `idea:${idea.externalId}`
     );
+    const already = new Set(tagged.map((p) => p.integrationId));
 
     const skippedPlatforms: string[] = [];
     let channels: {
@@ -488,6 +517,13 @@ export class IdeaService {
     }
     channels = channels.filter((c) => !already.has(c.id));
     if (!channels.length) {
+      // the first channel's draft was deleted but another channel's is there
+      if (idea.status === 'APPROVED' && tagged[0]?.group) {
+        await this._ideaRepository.update(orgId, id, {
+          draftGroup: tagged[0].group,
+        });
+        return existingDraft(tagged[0].group);
+      }
       throw new UnprocessableEntityException({ code: 'no_matching_channels' });
     }
 
@@ -587,6 +623,7 @@ export class IdeaService {
       ideaId: id,
       group: group || null,
       postIds: (created || []).map((c: any) => c.postId),
+      platforms: Array.from(new Set(channels.map((c) => c.providerIdentifier))),
       skippedPlatforms,
     };
   }

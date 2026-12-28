@@ -158,6 +158,13 @@ export class IdeaRepository {
     });
   }
 
+  hasPostsInGroup(orgId: string, group: string) {
+    return this._post.model.post.findFirst({
+      where: { organizationId: orgId, group, deletedAt: null },
+      select: { id: true },
+    });
+  }
+
   findCustomerByName(orgId: string, name: string) {
     return this._customer.model.customer.findFirst({
       where: {

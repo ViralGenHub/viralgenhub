@@ -5,7 +5,10 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
-import { IdeaItem } from '@gitroom/frontend/components/engine/ideas/idea.view';
+import {
+  IdeaItem,
+  platformList,
+} from '@gitroom/frontend/components/engine/ideas/idea.view';
 import { useOpenDraft } from '@gitroom/frontend/components/engine/ideas/use.open.draft';
 
 const errorReason = (body: any, t: ReturnType<typeof useT>) => {
@@ -17,6 +20,11 @@ const errorReason = (body: any, t: ReturnType<typeof useT>) => {
       );
     case 'invalid_channel':
       return t('ideas_invalid_channel', 'A chosen channel is not available');
+    case 'approve_in_progress':
+      return t(
+        'ideas_approve_in_progress',
+        'This idea is already being approved. Wait a moment.'
+      );
     case 'invalid_status':
       return t('ideas_invalid_status', 'This idea can no longer be approved');
     default:
@@ -34,6 +42,7 @@ export const useIdeaActions = (reload: () => void) => {
   const openDraft = useOpenDraft(reload);
   const [busy, setBusy] = useState<string | null>(null);
   const [undo, setUndo] = useState<{ id: string } | null>(null);
+  const [made, setMade] = useState<{ text: string; group: string } | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -73,13 +82,26 @@ export const useIdeaActions = (reload: () => void) => {
         });
         const body = await res.json().catch(() => ({}));
         if (res.ok) {
-          toaster.show(
-            t(
-              'ideas_approve_done',
-              'Draft created. Nothing is published until you schedule it.'
-            ),
-            'success'
-          );
+          if (!body.existing) {
+            const and = t('ideas_and', 'and');
+            const done = [
+              t('ideas_draft_made_for', 'Draft made for {{platforms}}.', {
+                platforms: platformList(body.platforms || [], and),
+              }),
+              body.skippedPlatforms?.length
+                ? t('ideas_draft_skipped', 'No channel for {{platforms}}.', {
+                    platforms: platformList(body.skippedPlatforms, and),
+                  })
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
+            toaster.show(done, 'success');
+            // stays on the page after the toast and the editor are gone
+            if (body.group) {
+              setMade({ text: done, group: body.group });
+            }
+          }
           reload();
           if (body.group) {
             await openDraft(body.group);
@@ -162,11 +184,22 @@ export const useIdeaActions = (reload: () => void) => {
     [patch]
   );
 
+  // a deleted draft can be made again from the same button
   const onOpenDraft = useCallback(
     (idea: IdeaItem) => {
-      if (idea.draftGroup) openDraft(idea.draftGroup);
+      if (!idea.draftGroup) return;
+      openDraft(idea.draftGroup, async () => {
+        if (
+          await deleteDialog(
+            t('ideas_draft_deleted', 'The draft was deleted. Make a new one?'),
+            t('ideas_draft_again', 'Make a new draft')
+          )
+        ) {
+          await onApprove(idea);
+        }
+      });
     },
-    [openDraft]
+    [openDraft, onApprove, t]
   );
 
   return {
@@ -178,5 +211,7 @@ export const useIdeaActions = (reload: () => void) => {
     onUndo,
     onMarkMade,
     onOpenDraft,
+    made,
+    openDraft,
   };
 };

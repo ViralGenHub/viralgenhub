@@ -21,9 +21,13 @@ export const useOpenDraft = (onMutate: () => void) => {
   const t = useT();
 
   const open = useCallback(
-    async (group: string) => {
+    async (group: string, onMissing?: () => void) => {
       const data = await (await fetch(`/posts/group/${group}`)).json();
       if (!data?.posts?.length) {
+        if (onMissing) {
+          onMissing();
+          return;
+        }
         toaster.show(t('post_not_found', 'Post not found'), 'warning');
         onMutate();
         return;

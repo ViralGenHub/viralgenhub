@@ -15,6 +15,17 @@ jest.mock(
   () => ({ IdeaRepository: class {} })
 );
 
+// NX behaves like Redis, so a second approval is refused while one runs
+jest.mock('@gitroom/nestjs-libraries/redis/redis.service', () => {
+  const keys = new Set<string>();
+  return {
+    ioRedis: {
+      set: async (k: string) => (keys.has(k) ? null : (keys.add(k), 'OK')),
+      del: async (k: string) => keys.delete(k),
+    },
+  };
+});
+
 import { IdeaService } from './idea.service';
 
 type Row = Record<string, any>;
@@ -81,6 +92,8 @@ const makeRepo = () => {
       Object.assign(row, d);
       return 1;
     },
+    hasPostsInGroup: async (org: string, group: string) =>
+      posts.find((p) => p.organizationId === org && p.group === group) || null,
     findCustomerByName: async () => null,
     getCustomer: async () => ({ id: 'c1', name: 'Example Brand' }),
     findIntegrations: async (org: string, f: any) =>
@@ -286,6 +299,7 @@ describe('IdeaService.approve', () => {
   it('repeat approve of an already drafted idea creates nothing and returns the group', async () => {
     const { repo, service, createPost } = make();
     seedIdea(repo, { status: 'APPROVED', draftGroup: 'gX' });
+    repo.posts.push({ organizationId: 'orgA', group: 'gX' });
     const res: any = await service.approve('orgA', { id: 'u1' }, 'i1', {});
     expect(createPost).not.toHaveBeenCalled();
     expect(res).toMatchObject({ group: 'gX', postIds: [], existing: true });
@@ -311,6 +325,48 @@ describe('IdeaService.approve', () => {
     expect(posts.deletePost).toHaveBeenCalledWith('orgA', 'g-p1');
     expect(repo.ideas[0].status).toBe('NEW');
     expect(repo.ideas[0].draftGroup).toBeUndefined();
+  });
+
+  it('makes a new draft, still a draft, when the old one was deleted', async () => {
+    const { repo, service, createPost } = make();
+    seedIdea(repo, { status: 'APPROVED', draftGroup: 'gone' });
+    const res: any = await service.approve('orgA', { id: 'u1' }, 'i1', {});
+    expect(createPost).toHaveBeenCalledTimes(1);
+    expect(createPost.mock.calls[0][1].type).toBe('draft');
+    expect(res).toMatchObject({ group: 'g1', platforms: ['tiktok'] });
+    expect(res.existing).toBeUndefined();
+    expect(repo.ideas[0].draftGroup).toBe('g1');
+  });
+
+  it('hands back another channel\'s draft when only the first one was deleted', async () => {
+    const { repo, service, createPost } = make();
+    seedIdea(repo, { status: 'APPROVED', draftGroup: 'gone' });
+    repo.posts.push({
+      organizationId: 'orgA',
+      tag: 'idea:oe_example_youtube_0123456789',
+      group: 'g2',
+      integrationId: 'ch1',
+    });
+    const res: any = await service.approve('orgA', { id: 'u1' }, 'i1', {});
+    expect(createPost).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ group: 'g2', existing: true });
+    expect(repo.ideas[0].draftGroup).toBe('g2');
+  });
+
+  it('two approvals at once make one draft', async () => {
+    const { repo, service, createPost } = make();
+    seedIdea(repo);
+    const [a, b] = await Promise.allSettled([
+      service.approve('orgA', { id: 'u1' }, 'i1', {}),
+      service.approve('orgA', { id: 'u1' }, 'i1', {}),
+    ]);
+    expect(createPost).toHaveBeenCalledTimes(1);
+    expect([a.status, b.status].sort()).toEqual(['fulfilled', 'rejected']);
+    // the lock is released afterwards
+    repo.posts.push({ organizationId: 'orgA', group: 'g1' });
+    await expect(service.approve('orgA', { id: 'u1' }, 'i1', {})).resolves.toMatchObject({
+      existing: true,
+    });
   });
 
   it('refuses to approve a dropped idea', async () => {
