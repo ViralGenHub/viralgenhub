@@ -19,6 +19,9 @@ import {
 //   AI_TEXT_MODEL   the model for content generation
 //   AI_FAST_MODEL   the cheaper model for short classification calls
 //   AI_IMAGE_MODEL  OpenAI image model (default chatgpt-image-latest), key OPENAI_API_KEY
+//   COMMENT_SORT_MODEL           sorting a comment; else the fast model
+//   COMMENT_DRAFT_MODEL          drafting a reply; else the text model
+//   COMMENT_DRAFT_MODEL_INHOUSE  drafting on the In-house plan; else the line above
 
 export type AiProvider = 'openai' | 'anthropic' | 'openrouter';
 
@@ -94,6 +97,22 @@ export const aiTextConfig = () => {
     textModel: env('AI_TEXT_MODEL') || defaults.textModel,
     fastModel: env('AI_FAST_MODEL') || defaults.fastModel,
   };
+};
+
+/**
+ * The model for one comment job. Only server settings and the stored plan
+ * decide it: nothing from a request reaches this.
+ */
+export const commentModel = (job: 'sort' | 'draft', inHouse: boolean) => {
+  const { textModel, fastModel } = aiTextConfig();
+  if (job === 'sort') {
+    return env('COMMENT_SORT_MODEL') || fastModel;
+  }
+  return (
+    (inHouse && env('COMMENT_DRAFT_MODEL_INHOUSE')) ||
+    env('COMMENT_DRAFT_MODEL') ||
+    textModel
+  );
 };
 
 export const aiImageModel = () => env('AI_IMAGE_MODEL') || DEFAULT_IMAGE_MODEL;
