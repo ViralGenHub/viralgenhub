@@ -50,6 +50,7 @@ export class AiSpendRepository {
     outputTokens: number;
     cachedTokens: number;
     costMicros: number | null;
+    estimated: boolean;
   }) {
     return this._call.model.aiCall.create({ data });
   }
@@ -57,7 +58,7 @@ export class AiSpendRepository {
   calls(organizationId: string, month: string, jobs: string[]) {
     return this._call.model.aiCall.findMany({
       where: { organizationId, month, job: { in: jobs } },
-      select: { job: true, costMicros: true },
+      select: { costMicros: true, estimated: true },
     });
   }
 }

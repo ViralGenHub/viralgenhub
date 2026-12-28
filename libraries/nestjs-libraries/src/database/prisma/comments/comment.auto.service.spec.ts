@@ -167,26 +167,43 @@ describe('automatic replies', () => {
     await expect(auto.setChannel('o1', { integrationId: 'i2', enabled: false })).rejects.toMatchObject({ status: 404 });
   });
 
-  it('may use a figure from our saved facts, never one a viewer supplied', async () => {
-    const fact = make([['c1', 'How many rings?']], { model: { reply: 'There are 7 main rings.' } });
-    await fact.brandService.save('o1', 'u', { facts: ['Saturn has 7 main rings.'] });
-    await fact.auto.run();
-    expect(fact.posts_()).toHaveLength(1);
-    const viewer = make([['c1', 'Are there 9 main rings?']], { model: { reply: 'There are 9 main rings.' } });
-    await viewer.brandService.save('o1', 'u', { facts: ['Saturn has main rings.'] });
-    await viewer.auto.run();
-    expect(viewer.posts_()).toHaveLength(0);
+  it('never gives the drafter saved facts, only the tone, and sends nothing from them', async () => {
+    const { auto, brandService, model, posts_ } = make([['c1', 'How many rings?']], { model: { reply: 'There are 7 main rings.' } });
+    await brandService.save('o1', 'u', { voice: 'Warm.', facts: ['Saturn has 7 main rings.'] });
+    await auto.run();
+    expect(model.draft.mock.calls[0][0].brand).toEqual({ voice: 'Warm.', facts: [], avoid: [] });
+    expect(posts_()).toHaveLength(0);
   });
 
-  it('does not let a "not" in a fact license a denial, or raise an avoided topic', async () => {
-    const denial = make([['c1', 'How many moons?']], { model: { reply: 'Saturn has no known moons.' } });
-    await denial.brandService.save('o1', 'u', { facts: ['We do not sell anything.'] });
-    await denial.auto.run();
-    expect(denial.posts_()).toHaveLength(0);
-    const avoided = make([['c1', 'How many moons?']], { model: { reply: 'Saturn has 292 known moons.' } });
-    await avoided.brandService.save('o1', 'u', { avoid: ['moons'] });
-    await avoided.auto.run();
-    expect(avoided.posts_()).toHaveLength(0);
+  it('does not raise a topic we avoid', async () => {
+    const { auto, brandService, posts_ } = make([['c1', 'How many moons?']], { model: { reply: 'Saturn has 292 known moons.' } });
+    await brandService.save('o1', 'u', { avoid: ['moons'] });
+    await auto.run();
+    expect(posts_()).toHaveLength(0);
+  });
+
+  it.each(['sort', 'draft'] as const)('gives up on a comment after %s fails twice, and goes on', async (step) => {
+    const { auto, model, items, usage, posts_ } = make([['c1', 'How many moons?'], ['c2', 'How many rings?']]);
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const real = model[step].getMockImplementation()!;
+    model[step].mockImplementation(async (input: any, ...rest: any[]) => {
+      if (input.thread[0].text === 'How many moons?') {
+        throw new TypeError('quoted viewer words');
+      }
+      return real(input, ...rest);
+    });
+    await auto.run();
+    expect(items.rows.find((r) => r.externalId === 'c1')!.autoCheckedAt).toBeFalsy();
+    await auto.run();
+    expect(items.rows.find((r) => r.externalId === 'c1')!.autoCheckedAt).toBeTruthy();
+    expect(posts_()).toHaveLength(1);
+    const calls = model[step].mock.calls.length;
+    await auto.run();
+    expect(model[step].mock.calls.length).toBe(calls);
+    expect(usage.rows[0]).toMatchObject({ used: 1, delivered: 1 });
+    expect(warn.mock.calls.join()).toContain('TypeError');
+    expect(warn.mock.calls.join()).not.toContain('viewer words');
+    warn.mockRestore();
   });
 
   it('stops at the budget without giving up on the comment', async () => {

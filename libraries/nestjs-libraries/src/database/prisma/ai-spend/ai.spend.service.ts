@@ -26,7 +26,10 @@ export class AiBudgetError extends Error {
 export const monthlyCapUsd = () => {
   const raw = process.env.AI_MONTHLY_USD;
   const value = raw === undefined || raw.trim() === '' ? NaN : Number(raw);
-  return value >= 0 ? Math.min(value, MAX_MONTHLY_USD) : DEFAULT_MONTHLY_USD;
+  // zero or less means spend nothing; only unset or unreadable is the default
+  return Number.isNaN(value)
+    ? DEFAULT_MONTHLY_USD
+    : Math.min(Math.max(value, 0), MAX_MONTHLY_USD);
 };
 
 export const spendMonth = (now = new Date()) => now.toISOString().slice(0, 7);
@@ -62,9 +65,14 @@ export class AiSpendService {
     const parse = async (params: any, options?: any) => {
       const completion: any = await create(params, options);
       const content = completion.choices[0]?.message.content;
-      return {
-        choices: [{ message: { parsed: content ? JSON.parse(content) : null } }],
-      };
+      let parsed: unknown = null;
+      try {
+        parsed = content ? JSON.parse(content) : null;
+      } catch {
+        // the parser's own message quotes the answer
+        throw new SyntaxError('The model answer was not JSON');
+      }
+      return { choices: [{ message: { parsed } }] };
     };
     return { chat: { completions: { create, parse } } } as unknown as OpenAI;
   }
@@ -129,6 +137,7 @@ export class AiSpendService {
           cachedTokens: tokens?.cached || 0,
           // null = no listed price, shown as "cost unknown"
           costMicros: priceOf(model, tokens?.input || 0) ? charged : null,
+          estimated: !tokens,
         });
       }
       await this.warn(month, cap);
@@ -145,23 +154,27 @@ export class AiSpendService {
     }
   }
 
-  /** This workspace's cost this month. Null dollars = at least one call had no price. */
+  /**
+   * This workspace's cost this month, over `delivered` results. Null dollars =
+   * a call had no price. `upTo` = a call gave no usage, so its worst case is in.
+   */
   async monthSummary(
     organizationId: string,
     jobs: string[],
-    perJob: string,
+    delivered: number,
     now = new Date()
   ) {
     const month = spendMonth(now);
     const rows = await this._repository.calls(organizationId, month, jobs);
     const unknown = rows.some((r) => r.costMicros === null);
     const total = rows.reduce((sum, r) => sum + (r.costMicros || 0), 0) / 1e6;
-    const count = rows.filter((r) => r.job === perJob).length;
     return {
       month,
-      suggestions: count,
+      calls: rows.length,
+      suggestions: delivered,
+      upTo: rows.some((r) => r.estimated),
       usd: unknown ? null : total,
-      averageUsd: unknown || !count ? null : total / count,
+      averageUsd: unknown || !delivered ? null : total / delivered,
     };
   }
 }

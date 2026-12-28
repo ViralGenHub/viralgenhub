@@ -46,8 +46,10 @@ describe('shared AI cost record and cap', () => {
     expect(monthlyCapUsd()).toBe(60);
     process.env.AI_MONTHLY_USD = 'lots';
     expect(monthlyCapUsd()).toBe(60);
-    process.env.AI_MONTHLY_USD = '0';
-    expect(monthlyCapUsd()).toBe(0);
+    for (const none of ['0', '-5']) {
+      process.env.AI_MONTHLY_USD = none;
+      expect(monthlyCapUsd()).toBe(0);
+    }
   });
 
   it('records tokens and dollars, never text, and settles the reservation', async () => {
@@ -75,8 +77,8 @@ describe('shared AI cost record and cap', () => {
     await service.meter(client(jest.fn().mockResolvedValue(answer())), who).chat.completions.create(params('gpt-4.1'));
     expect(calls.rows[0].costMicros).toBeNull();
     expect(spend.rows[0].committedMicros).toBe(12000);
-    expect(await service.monthSummary('o1', ['comment_draft'], 'comment_draft')).toMatchObject({
-      suggestions: 1,
+    expect(await service.monthSummary('o1', ['comment_draft'], 1)).toMatchObject({
+      calls: 1,
       usd: null,
       averageUsd: null,
     });
@@ -125,6 +127,22 @@ describe('shared AI cost record and cap', () => {
     ).rejects.toThrow('timeout');
     expect(lost.spend.rows[0].committedMicros).toBeGreaterThan(40000);
     expect(lost.calls.rows).toHaveLength(1);
+    expect(await lost.service.monthSummary('o1', ['comment_draft'], 0)).toMatchObject({
+      calls: 1,
+      suggestions: 0,
+      upTo: true,
+      averageUsd: null,
+    });
+  });
+
+  it('never puts the answer into an error', async () => {
+    const { service } = make();
+    const create = jest.fn().mockResolvedValue({ choices: [{ message: { content: 'viewer words' } }], usage: { prompt_tokens: 1 } });
+    const error = await service
+      .meter(client(create), who)
+      .chat.completions.parse(params() as any)
+      .catch((e: Error) => e);
+    expect((error as any).message).not.toContain('viewer');
   });
 
   it('warns once a month at 80 per cent', async () => {
@@ -147,11 +165,13 @@ describe('shared AI cost record and cap', () => {
       { organizationId: 'o2', month, job: 'comment_draft', costMicros: 7000 },
       { organizationId: 'o1', month: '2000-01', job: 'comment_draft', costMicros: 7000 }
     );
-    expect(await service.monthSummary('o1', ['comment_sort', 'comment_draft'], 'comment_draft')).toEqual({
+    expect(await service.monthSummary('o1', ['comment_sort', 'comment_draft'], 4)).toEqual({
       month,
-      suggestions: 1,
+      calls: 2,
+      suggestions: 4,
+      upTo: false,
       usd: 0.001,
-      averageUsd: 0.001,
+      averageUsd: 0.00025,
     });
   });
 });

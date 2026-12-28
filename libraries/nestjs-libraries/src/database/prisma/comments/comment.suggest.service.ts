@@ -8,6 +8,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.service';
 import {
   CommentModel,
+  ModelCaller,
   ModelSort,
   ModelSuggestion,
   replyProblems,
@@ -18,7 +19,10 @@ import {
   strictestCategory,
 } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.rules';
 import { PlatformContext, safeMessage } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.platform';
-import { BrandVoiceService } from '@gitroom/nestjs-libraries/database/prisma/brand-voice/brand.voice.service';
+import {
+  BrandVoiceService,
+  BrandVoiceText,
+} from '@gitroom/nestjs-libraries/database/prisma/brand-voice/brand.voice.service';
 import { AiBudgetError } from '@gitroom/nestjs-libraries/database/prisma/ai-spend/ai.spend.service';
 import { isInHouse } from '@gitroom/nestjs-libraries/services/companion.features';
 import { aiTextEnabled } from '@gitroom/nestjs-libraries/ai/ai.config';
@@ -48,7 +52,17 @@ export interface Suggestion {
   answerableFromPost?: boolean;
   modelCategory?: CommentCategory;
   language?: string | null;
+  // the model failed twice on this comment: automatic runs leave it alone
+  givenUp?: boolean;
 }
+
+export const MAX_AI_FAILURES = 2;
+
+// the class of the error, never its message: that can quote the model
+const errorName = (e: unknown) => {
+  const name = (e as Error)?.name;
+  return name && name !== 'Error' ? name : (e as object)?.constructor?.name || 'Error';
+};
 
 export const usageMonth = (now = new Date()) => now.toISOString().slice(0, 7);
 
@@ -137,35 +151,56 @@ export class CommentSuggestService {
     if (!(await this._repository.reserveSuggestion(organizationId, month, monthlyLimit))) {
       return done({ reason: category === 'sensitive' ? 'sensitive' : 'limit' });
     }
-    const recentReplies = await this._repository.recentReplyTexts(integration.id);
-    const postText = plainText(post.content);
-    // the channel's own workspace, never anything from the request
-    const brand = await this._brandService.forPrompt(organizationId);
-    const caller = {
-      organizationId,
-      inHouse: isInHouse(await this._repository.organizationPlan(organizationId)),
+    const failed = async (
+      e: unknown,
+      result: Partial<Suggestion> = {},
+      // false when it was not the model that failed
+      fromModel = true
+    ) => {
+      await this._repository.refundSuggestion(organizationId, month);
+      const budget = e instanceof AiBudgetError;
+      let givenUp = false;
+      if (!budget) {
+        console.warn(`comment suggestion failed: ${errorName(e)}`);
+        if (fromModel) {
+          const failures = (item.aiFailures || 0) + 1;
+          givenUp = failures >= MAX_AI_FAILURES;
+          await this._repository.updateItem(organizationId, item.id, {
+            aiFailures: failures,
+            ...(givenUp ? { autoCheckedAt: now } : {}),
+          });
+        }
+      }
+      return done({
+        ...result,
+        reason: category === 'sensitive' ? 'sensitive' : budget ? 'budget' : 'ai_error',
+        ...(givenUp ? { givenUp } : {}),
+      });
     };
+
+    const postText = plainText(post.content);
+    let recentReplies: string[];
+    let brand: BrandVoiceText | null;
+    let caller: ModelCaller;
+    try {
+      recentReplies = await this._repository.recentReplyTexts(integration.id);
+      // the channel's own workspace, never anything from the request
+      brand = await this._brandService.forPrompt(organizationId);
+      caller = {
+        organizationId,
+        inHouse: isInHouse(await this._repository.organizationPlan(organizationId)),
+      };
+    } catch (e) {
+      return failed(e, {}, false);
+    }
     const input = {
       post: postText,
       recentReplies,
-      brand,
       thread: thread.map((c) => ({
         from: c.isOurs ? ('us' as const) : ('viewer' as const),
         text: c.text || '',
         ...(c.id === item.id ? { target: true } : {}),
       })),
-    };
-    const failed = async (e: unknown, result: Partial<Suggestion> = {}) => {
-      await this._repository.refundSuggestion(organizationId, month);
-      const budget = e instanceof AiBudgetError;
-      // never the thread or the model's words in a log
-      if (!budget) {
-        console.warn(`comment suggestion failed: ${safeMessage((e as Error).message)}`);
-      }
-      return done({
-        ...result,
-        reason: category === 'sensitive' ? 'sensitive' : budget ? 'budget' : 'ai_error',
-      });
     };
 
     let sorted: ModelSort;
@@ -174,6 +209,17 @@ export class CommentSuggestService {
     } catch (e) {
       return failed(e);
     }
+
+    // Facts go to the drafter only when a person will read the draft, and only
+    // in English: the check that one fact backs it reads English.
+    const facts =
+      !params.auto && sorted.language?.trim().toLowerCase() === 'en'
+        ? brand?.facts || []
+        : [];
+    const draftBrand =
+      brand && (brand.voice || brand.avoid.length || facts.length)
+        ? { ...brand, facts }
+        : null;
 
     category = strictestCategory(category, sorted.category);
     const translation = sorted.translation?.slice(0, 1000) || null;
@@ -205,7 +251,7 @@ export class CommentSuggestService {
 
     let answer: ModelSuggestion;
     try {
-      answer = await this._model.draft(input, caller);
+      answer = await this._model.draft({ ...input, brand: draftBrand }, caller);
     } catch (e) {
       return failed(e, base);
     }
@@ -227,13 +273,19 @@ export class CommentSuggestService {
       known: [postText, ...thread.map((c) => c.text || '')].join(' '),
       recentReplies,
       ...(params.auto ? { postOnly: postText } : {}),
-      facts: brand?.facts,
+      post: postText,
+      facts,
       avoid: brand?.avoid,
     });
     if (problems.length) {
       return done({ ...base, reason: 'rejected' });
     }
+    await this._repository.countDelivered(organizationId, month);
     return done({ ...base, suggestion: answer.reply.trim() });
+  }
+
+  deliveredThisMonth(organizationId: string, now = new Date()) {
+    return this._repository.delivered(organizationId, usageMonth(now));
   }
 
   async suggest(organizationId: string, id: string, monthlyLimit: number, now = new Date()) {
@@ -247,6 +299,7 @@ export class CommentSuggestService {
         modelCategory,
         language,
         truncated,
+        givenUp,
         ...out
       } = await this.prepare({ ctx, integration, itemId: id, monthlyLimit, now });
       return out;

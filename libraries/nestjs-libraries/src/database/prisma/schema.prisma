@@ -2196,6 +2196,8 @@ model CommentItem {
   suggestion     String?
   suggestionNote String?
   autoCheckedAt  DateTime?
+  // model calls that failed on this comment
+  aiFailures     Int       @default(0)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -2231,6 +2233,8 @@ model CommentUsage {
   organizationId String
   month          String
   used           Int    @default(0)
+  // suggestions that came out of those
+  delivered      Int    @default(0)
 
   @@id([organizationId, month])
 }
@@ -2247,6 +2251,8 @@ model AiCall {
   cachedTokens   Int      @default(0)
   // millionths of a dollar; null when the model has no listed price
   costMicros     Int?
+  // no usage came back: the figure is the worst case that was set aside
+  estimated      Boolean  @default(false)
   createdAt      DateTime @default(now())
 
   @@index([organizationId, month])

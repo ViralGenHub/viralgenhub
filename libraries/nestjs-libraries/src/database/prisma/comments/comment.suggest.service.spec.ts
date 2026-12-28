@@ -187,4 +187,35 @@ describe('suggested replies', () => {
     expect((await suggest.suggest('o1', 'k1', 5000)).reason).toBe('rejected');
     expect(model.draft.mock.calls[0][0].brand).toBeNull();
   });
+
+  it('gives the facts to the drafter only for an English comment', async () => {
+    const { suggest, model, brandService } = make('Como?', 1, answer({ language: 'es' }));
+    await brandService.save('o1', 'u', { facts: ['Saturn has 7 main rings.'] });
+    await suggest.suggest('o1', 'k1', 5000);
+    expect(model.draft.mock.calls[0][0].brand).toBeNull();
+  });
+
+  it.each(['brand', 'plan'])('gives the allowance back when reading the %s fails', async (what) => {
+    const { suggest, brandService, repository, usage, model, items } = make();
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    if (what === 'brand') {
+      jest.spyOn(brandService, 'forPrompt').mockRejectedValue(new Error('db'));
+    } else {
+      jest.spyOn(repository, 'organizationPlan').mockRejectedValue(new Error('db'));
+    }
+    expect((await suggest.suggest('o1', 'k1', 5000)).reason).toBe('ai_error');
+    expect(usage.rows[0].used).toBe(0);
+    expect(model.sort).not.toHaveBeenCalled();
+    expect(items.rows[0].aiFailures).toBeFalsy();
+    jest.restoreAllMocks();
+  });
+
+  it('counts only the suggestions that came out', async () => {
+    const good = make();
+    await good.suggest.suggest('o1', 'k1', 5000);
+    expect(await good.suggest.deliveredThisMonth('o1')).toBe(1);
+    const none = make('How many moons?', 1, answer({ needs_answer: false }));
+    await none.suggest.suggest('o1', 'k1', 5000);
+    expect(await none.suggest.deliveredThisMonth('o1')).toBe(0);
+  });
 });

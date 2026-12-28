@@ -86,9 +86,13 @@ ${CATEGORY}
 answerable_from_post: true only if the post text alone answers the target.
 reply: null when the category is sensitive or spam, or when no reply is better than a reply.`;
 
-const BRAND = `
+const brandNote = (brand: BrandVoiceText) => `
 
-The object also has "brand", written by us, the page. brand.voice says how we sound. brand.facts are our own facts: a reply may use them as well as the post and thread, and answerable_from_post is also true when the post and these facts alone answer the target. brand.avoid lists topics we do not discuss: never bring one up, and set reply to null if the target is about one.`;
+The object also has "brand", written by us, the page. brand.voice says how we sound. brand.avoid lists topics we do not discuss: never bring one up, and set reply to null if the target is about one.${
+  brand.facts.length
+    ? ' brand.facts are our own facts: a reply may use them. Base the whole reply on the post or on one single fact, keeping its words, its numbers and any "not"; never piece together two of them. answerable_from_post is also true when one of these facts alone answers the target.'
+    : ''
+}`;
 
 const thread = (input: SuggestionInput) =>
   input.thread.slice(-30).map((c) => ({ ...c, text: c.text.slice(0, 1000) }));
@@ -102,7 +106,7 @@ export const sortMessages = (input: SuggestionInput) => [
 ];
 
 export const suggestionMessages = (input: SuggestionInput) => [
-  { role: 'system' as const, content: input.brand ? SYSTEM + BRAND : SYSTEM },
+  { role: 'system' as const, content: input.brand ? SYSTEM + brandNote(input.brand) : SYSTEM },
   {
     role: 'user' as const,
     content: JSON.stringify({
@@ -213,13 +217,22 @@ const FREE_WORDS = new Set(
 );
 const NEGATION = /\b(no|not|never|none|nothing|nobody|cannot)\b|n't\b/i;
 
-// A "not" in one of our facts must not license a "not" about anything, so
-// negation is still judged on the post alone.
-const unsupported = (reply: string, post: string, facts: string) => {
-  const known = new Set(stems(`${post} ${facts}`));
+const negated = (text: string) => NEGATION.test(plain(text));
+const sentences = (text: string) => plain(text).split(/(?<=[.!?\n])\s+/);
+
+// Can this one source (the post, or a single fact) back the whole reply? Only
+// its sentences that agree with the reply about "not" count, for words and
+// for numbers, and nothing is ever pieced together from two sources.
+const supports = (reply: string, source: string) => {
+  const backing = sentences(source)
+    .filter((s) => negated(s) === negated(reply))
+    .join(' ');
+  const known = new Set(stems(backing));
+  const numbers = new Set(backing.match(NUMBER) || []);
   return (
-    stems(reply).some((w) => !known.has(w) && !FREE_WORDS.has(w)) ||
-    (NEGATION.test(plain(reply)) && !NEGATION.test(plain(post)))
+    (!negated(reply) || !!backing) &&
+    stems(reply).every((w) => known.has(w) || FREE_WORDS.has(w)) &&
+    (reply.match(NUMBER) || []).every((n) => numbers.has(n))
   );
 };
 
@@ -243,14 +256,16 @@ export const tooSimilar = (a: string, b: string) => {
 };
 
 // Empty list = usable. `postOnly` is set for automatic sends: figures and
-// substance must then come from our post or our saved facts, never from a
-// viewer's comment.
+// substance must then come from our post alone, never from a saved fact or a
+// viewer's comment. Otherwise, when facts were given to the drafter, the post
+// or one of those facts must back the whole reply.
 export const replyProblems = (
   reply: string | null | undefined,
   context: {
     known: string;
     recentReplies: string[];
     postOnly?: string;
+    post?: string;
     facts?: string[];
     avoid?: string[];
   }
@@ -262,9 +277,9 @@ export const replyProblems = (
   const bad: string[] = [];
   const check = (failed: boolean, why: string) => failed && bad.push(why);
   const auto = context.postOnly !== undefined;
-  const facts = (context.facts || []).join(' ');
+  const facts = auto ? [] : context.facts || [];
   const numbers = new Set(
-    `${auto ? context.postOnly : context.known} ${facts}`.match(NUMBER) || []
+    (auto ? context.postOnly! : [context.known, ...facts].join(' ')).match(NUMBER) || []
   );
   check(d.length > MAX_SUGGESTION_LENGTH, 'too long');
   check(URL_RE.test(d), 'contains a link');
@@ -287,7 +302,11 @@ export const replyProblems = (
     (d.match(NUMBER) || []).some((n) => !numbers.has(n)),
     'states figures that are not in the post or thread'
   );
-  check(auto && unsupported(d, context.postOnly!, facts), 'says more than the post does');
+  check(auto && !supports(d, context.postOnly!), 'says more than the post does');
+  check(
+    !!facts.length && ![context.post || '', ...facts].some((source) => supports(d, source)),
+    'is not backed by the post or any single fact'
+  );
   check(
     (context.avoid || []).some((topic) => mentions(d, topic)),
     'raises a topic we avoid'

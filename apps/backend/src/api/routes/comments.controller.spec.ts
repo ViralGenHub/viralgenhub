@@ -27,6 +27,7 @@ const make = () => {
     setChannel: jest.fn(),
     offAll: jest.fn(),
     monthSummary: jest.fn(),
+    deliveredThisMonth: jest.fn().mockResolvedValue(3),
   };
   return { service, controller: new CommentsController(service, service, service, service) };
 };
@@ -87,16 +88,13 @@ describe('CommentsController', () => {
     expect(service.setChannel).toHaveBeenCalledTimes(2);
   });
 
-  it('passes the session organization on for the In-house plan', () => {
+  it('passes the session organization on for the In-house plan', async () => {
     const { controller, service } = make();
     calls(controller, org('ULTIMATE')).forEach((c) => c());
     expect(service.reply).toHaveBeenCalledWith('o1', 'u1', 'k', 't', undefined);
     expect(service.sync).toHaveBeenCalledWith('o1', 'i');
     expect(service.suggest).toHaveBeenCalledWith('o1', 'k', 5000);
-    expect(service.monthSummary).toHaveBeenCalledWith(
-      'o1',
-      ['comment_sort', 'comment_draft'],
-      'comment_draft'
-    );
+    await new Promise((r) => setImmediate(r));
+    expect(service.monthSummary).toHaveBeenCalledWith('o1', ['comment_sort', 'comment_draft'], 3);
   });
 });

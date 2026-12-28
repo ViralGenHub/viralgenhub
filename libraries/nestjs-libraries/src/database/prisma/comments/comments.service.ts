@@ -201,7 +201,7 @@ export class CommentsService {
       liked: existing.liked || remote.liked,
       // an edited comment is sorted again and its old draft thrown away
       ...(edited
-        ? { category, translation: null, suggestion: null, suggestionNote: null }
+        ? { category, translation: null, suggestion: null, suggestionNote: null, aiFailures: 0 }
         : {}),
     });
   }

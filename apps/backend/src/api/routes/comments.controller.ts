@@ -57,11 +57,11 @@ export class CommentsController {
     if (!isInHouse(org as any)) {
       throw new HttpException({ code: 'feature_off' }, 403);
     }
-    return this._spendService.monthSummary(
-      org.id,
-      ['comment_sort', 'comment_draft'],
-      'comment_draft'
-    );
+    return this._suggestService
+      .deliveredThisMonth(org.id)
+      .then((delivered) =>
+        this._spendService.monthSummary(org.id, ['comment_sort', 'comment_draft'], delivered)
+      );
   }
 
   @Post('/sync')

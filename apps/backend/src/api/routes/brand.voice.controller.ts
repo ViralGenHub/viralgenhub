@@ -26,7 +26,7 @@ export class BrandVoiceController {
     return this._brandService.get(org.id);
   }
 
-  // automatic replies may state these facts, so only an owner or admin sets them
+  // replies may be drafted from these facts, so only an owner or admin sets them
   @Post('/')
   save(
     @GetOrgFromRequest() org: Organization,
