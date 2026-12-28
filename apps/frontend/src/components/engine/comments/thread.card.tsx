@@ -65,6 +65,10 @@ const CommentRow: FC<{
       spam: t('comments_r_spam', 'This looks like spam.'),
       sensitive: t('comments_r_sensitive', 'Sensitive subject: no suggestion. This one is yours.'),
       rejected: t('comments_r_rejected', 'No suitable draft this time.'),
+      needs_person: t(
+        'comments_r_needs_person',
+        'We could not answer this from your post or saved facts. Please answer it yourself.'
+      ),
       no_reply: t('comments_r_none', 'Better left without a reply.'),
       limit: t('comments_r_limit', 'This month’s suggestions are used up.'),
       budget: t(

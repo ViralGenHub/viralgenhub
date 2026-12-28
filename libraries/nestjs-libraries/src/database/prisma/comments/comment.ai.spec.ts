@@ -97,5 +97,30 @@ describe('what may back a reply', () => {
     expect(replyProblems('Saturn has 7 rings.', { ...context, postOnly: post }).length).toBeGreaterThan(0);
     expect(replyProblems('Saturn has 292 moons.', { ...context, postOnly: post })).toEqual([]);
   });
-});
 
+  it('keeps neighbouring numbers, lone dots and minus signs apart', () => {
+    const c = (known: string) => ({ known, recentReplies: none });
+    expect(replyProblems('About 300 students have joined.', c('Since 2019 300 students have joined.'))).toEqual([]);
+    expect(replyProblems('It is 3125 km wide.', c('It is 3.125 km wide.')).length).toBeGreaterThan(0);
+    expect(replyProblems('The low is 5 degrees.', c('The low is -5 degrees.')).length).toBeGreaterThan(0);
+    expect(replyProblems('The low is minus 5 degrees.', c('The low is -5 degrees.'))).toEqual([]);
+    expect(replyProblems('Between 5 and 10 of them.', c('Allow 5-10 of them.'))).toEqual([]);
+    const wide = 'It is 3.125 km wide.';
+    expect(replyProblems('It is 3125 km wide.', { ...c(wide), postOnly: wide }).length).toBeGreaterThan(0);
+  });
+
+  it('is not fooled by a polite no', () => {
+    const c = { known: 'Orders open today.', post: 'Orders open today.', facts: ['We do not ship to Ghana.'], recentReplies: none };
+    expect(replyProblems('No problem, we ship to Ghana.', c)).toContain('contradicts a saved fact');
+    expect(replyProblems('No problem, but we do not ship to Ghana.', c)).toEqual([]);
+  });
+
+  it('makes no promise the page has not made', () => {
+    const c = { known: 'Can I get a refund? Classes start today.', post: 'Classes start today.', recentReplies: none };
+    for (const bad of ['Yes, we guarantee you will pass.', 'We will give you a refund.', 'We will send you a free copy.']) {
+      expect(replyProblems(bad, c)).toContain('promises something');
+    }
+    expect(replyProblems('Feel free to come along.', c)).toEqual([]);
+    expect(replyProblems('Yes, there is a free trial.', { ...c, facts: ['We offer a free trial.'] })).toEqual([]);
+  });
+});
