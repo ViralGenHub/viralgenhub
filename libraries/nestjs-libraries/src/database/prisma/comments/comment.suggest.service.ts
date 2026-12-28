@@ -8,6 +8,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.service';
 import {
   CommentModel,
+  ModelSort,
   ModelSuggestion,
   replyProblems,
 } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.ai';
@@ -17,6 +18,9 @@ import {
   strictestCategory,
 } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.rules';
 import { PlatformContext, safeMessage } from '@gitroom/nestjs-libraries/database/prisma/comments/comment.platform';
+import { BrandVoiceService } from '@gitroom/nestjs-libraries/database/prisma/brand-voice/brand.voice.service';
+import { AiBudgetError } from '@gitroom/nestjs-libraries/database/prisma/ai-spend/ai.spend.service';
+import { isInHouse } from '@gitroom/nestjs-libraries/services/companion.features';
 import { aiTextEnabled } from '@gitroom/nestjs-libraries/ai/ai.config';
 
 export const CRITICISM_WAIT_HOURS = 4;
@@ -30,6 +34,7 @@ export type NoSuggestion =
   | 'rejected'
   | 'no_reply'
   | 'limit'
+  | 'budget'
   | 'ai_off'
   | 'ai_error';
 
@@ -52,7 +57,8 @@ export class CommentSuggestService {
   constructor(
     private _commentsService: CommentsService,
     private _repository: CommentsRepository,
-    private _model: CommentModel
+    private _model: CommentModel,
+    private _brandService: BrandVoiceService
   ) {}
 
   // Rereads the thread from the platform, then applies every rule before and
@@ -133,40 +139,86 @@ export class CommentSuggestService {
     }
     const recentReplies = await this._repository.recentReplyTexts(integration.id);
     const postText = plainText(post.content);
+    // the channel's own workspace, never anything from the request
+    const brand = await this._brandService.forPrompt(organizationId);
+    const caller = {
+      organizationId,
+      inHouse: isInHouse(await this._repository.organizationPlan(organizationId)),
+    };
+    const input = {
+      post: postText,
+      recentReplies,
+      brand,
+      thread: thread.map((c) => ({
+        from: c.isOurs ? ('us' as const) : ('viewer' as const),
+        text: c.text || '',
+        ...(c.id === item.id ? { target: true } : {}),
+      })),
+    };
+    const failed = async (e: unknown, result: Partial<Suggestion> = {}) => {
+      await this._repository.refundSuggestion(organizationId, month);
+      const budget = e instanceof AiBudgetError;
+      // never the thread or the model's words in a log
+      if (!budget) {
+        console.warn(`comment suggestion failed: ${safeMessage((e as Error).message)}`);
+      }
+      return done({
+        ...result,
+        reason: category === 'sensitive' ? 'sensitive' : budget ? 'budget' : 'ai_error',
+      });
+    };
+
+    let sorted: ModelSort;
+    try {
+      sorted = await this._model.sort(input, caller);
+    } catch (e) {
+      return failed(e);
+    }
+
+    category = strictestCategory(category, sorted.category);
+    const translation = sorted.translation?.slice(0, 1000) || null;
+    let base: Partial<Suggestion> = {
+      translation,
+      modelCategory: sorted.category,
+      language: sorted.language,
+    };
+    // every reason not to reply is settled before the drafting call
+    const stop = () => {
+      if (category === 'sensitive' || category === 'spam') {
+        return done({ ...base, reason: category });
+      }
+      if (category === 'criticism' && tooSoon) {
+        return done({ ...base, reason: 'wait', readyAt });
+      }
+      return null;
+    };
+    const early = stop();
+    if (early) {
+      return early;
+    }
+    if (sorted.answered_by_other_viewer) {
+      return done({ ...base, reason: 'viewer_answered' });
+    }
+    if (!sorted.needs_answer) {
+      return done({ ...base, reason: 'no_reply' });
+    }
+
     let answer: ModelSuggestion;
     try {
-      answer = await this._model.suggest({
-        post: postText,
-        recentReplies,
-        thread: thread.map((c) => ({
-          from: c.isOurs ? 'us' : 'viewer',
-          text: c.text || '',
-          ...(c.id === item.id ? { target: true } : {}),
-        })),
-      });
+      answer = await this._model.draft(input, caller);
     } catch (e) {
-      await this._repository.refundSuggestion(organizationId, month);
-      // never the thread or the model's words in a log
-      console.warn(`comment suggestion failed: ${safeMessage((e as Error).message)}`);
-      return done({ reason: category === 'sensitive' ? 'sensitive' : 'ai_error' });
+      return failed(e, base);
     }
 
     category = strictestCategory(category, answer.category);
-    const translation = answer.translation?.slice(0, 1000) || null;
-    const base = {
-      translation,
+    base = {
+      ...base,
+      modelCategory: strictestCategory(sorted.category, answer.category),
       answerableFromPost: answer.answerable_from_post,
-      modelCategory: answer.category,
-      language: answer.language,
     };
-    if (category === 'sensitive' || category === 'spam') {
-      return done({ ...base, reason: category });
-    }
-    if (category === 'criticism' && tooSoon) {
-      return done({ ...base, reason: 'wait', readyAt });
-    }
-    if (answer.answered_by_other_viewer) {
-      return done({ ...base, reason: 'viewer_answered' });
+    const late = stop();
+    if (late) {
+      return late;
     }
     if (!answer.reply?.trim()) {
       return done({ ...base, reason: 'no_reply' });
@@ -175,6 +227,8 @@ export class CommentSuggestService {
       known: [postText, ...thread.map((c) => c.text || '')].join(' '),
       recentReplies,
       ...(params.auto ? { postOnly: postText } : {}),
+      facts: brand?.facts,
+      avoid: brand?.avoid,
     });
     if (problems.length) {
       return done({ ...base, reason: 'rejected' });

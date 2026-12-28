@@ -11,9 +11,10 @@ jest.mock('@gitroom/nestjs-libraries/ai/ai.config', () => ({
 import { CommentsService } from './comments.service';
 import { CommentSuggestService } from './comment.suggest.service';
 import { CommentAutoService, delayMinutes } from './comment.auto.service';
+import { AiBudgetError } from '../ai-spend/ai.spend.service';
 import { capReason } from './comment.caps';
 import { fakeFetch } from './comments.test.fakes';
-import { ago, fbComment, world } from './comments.spec.setup';
+import { ago, fakeModel, fbComment, world } from './comments.spec.setup';
 
 const sent = (n: number, minutesAgo: number, postId = 'p', authorKey = 'x') =>
   Array.from({ length: n }, (_, i) => ({ createdAt: ago(minutesAgo / 60), postId, authorKey: `${authorKey}${i}` }));
@@ -43,18 +44,16 @@ describe('automatic reply limits', () => {
 const make = (comments: [string, string][], opts: { post?: any; model?: object } = {}) => {
   const w = world();
   const service = new CommentsService(w.repository, w.integrationService, w.refresh);
-  const model = {
-    suggest: jest.fn(async () => ({
-      category: 'question',
-      answered_by_other_viewer: false,
-      answerable_from_post: true,
-      translation: null,
-      language: 'en',
-      reply: 'All 292 known ones, as the post says.',
-      ...opts.model,
-    })),
-  };
-  const suggest = new CommentSuggestService(service, w.repository, model as any);
+  const model = fakeModel({
+    category: 'question',
+    answered_by_other_viewer: false,
+    answerable_from_post: true,
+    translation: null,
+    language: 'en',
+    reply: 'All 292 known ones, as the post says.',
+    ...opts.model,
+  });
+  const suggest = new CommentSuggestService(service, w.repository, model as any, w.brandService);
   const auto = new CommentAutoService(service, w.repository, suggest);
   w.channels.rows.push({ integrationId: 'i1', organizationId: 'o1', autoEnabled: true, hitMode: false, enabledAt: ago(10) });
   let n = 0;
@@ -104,7 +103,7 @@ describe('automatic replies', () => {
     expect(await auto.run()).toEqual({ sent: 1 });
     expect(await auto.run()).toEqual({ sent: 0 });
     expect(posts_()).toHaveLength(1);
-    expect(model.suggest).toHaveBeenCalledTimes(1);
+    expect(model.draft).toHaveBeenCalledTimes(1);
     expect(sends.rows[0]).toMatchObject({ mode: 'auto', status: 'SENT', text: 'All 292 known ones, as the post says.' });
   });
 
@@ -116,7 +115,7 @@ describe('automatic replies', () => {
       ['c4', '¿Cuántas lunas tiene el planeta?'],
     ]);
     await auto.run();
-    expect(model.suggest).not.toHaveBeenCalled();
+    expect(model.sort).not.toHaveBeenCalled();
     expect(posts_()).toHaveLength(0);
   });
 
@@ -166,5 +165,35 @@ describe('automatic replies', () => {
     await auto.offAll('o1');
     expect(channels.rows.map((c) => c.autoEnabled)).toEqual([false, true]);
     await expect(auto.setChannel('o1', { integrationId: 'i2', enabled: false })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('may use a figure from our saved facts, never one a viewer supplied', async () => {
+    const fact = make([['c1', 'How many rings?']], { model: { reply: 'There are 7 main rings.' } });
+    await fact.brandService.save('o1', 'u', { facts: ['Saturn has 7 main rings.'] });
+    await fact.auto.run();
+    expect(fact.posts_()).toHaveLength(1);
+    const viewer = make([['c1', 'Are there 9 main rings?']], { model: { reply: 'There are 9 main rings.' } });
+    await viewer.brandService.save('o1', 'u', { facts: ['Saturn has main rings.'] });
+    await viewer.auto.run();
+    expect(viewer.posts_()).toHaveLength(0);
+  });
+
+  it('does not let a "not" in a fact license a denial, or raise an avoided topic', async () => {
+    const denial = make([['c1', 'How many moons?']], { model: { reply: 'Saturn has no known moons.' } });
+    await denial.brandService.save('o1', 'u', { facts: ['We do not sell anything.'] });
+    await denial.auto.run();
+    expect(denial.posts_()).toHaveLength(0);
+    const avoided = make([['c1', 'How many moons?']], { model: { reply: 'Saturn has 292 known moons.' } });
+    await avoided.brandService.save('o1', 'u', { avoid: ['moons'] });
+    await avoided.auto.run();
+    expect(avoided.posts_()).toHaveLength(0);
+  });
+
+  it('stops at the budget without giving up on the comment', async () => {
+    const { auto, model, items, posts_ } = make([['c1', 'How many moons?']]);
+    model.sort.mockRejectedValue(new AiBudgetError());
+    await auto.run();
+    expect(posts_()).toHaveLength(0);
+    expect(items.rows[0].autoCheckedAt).toBeFalsy();
   });
 });

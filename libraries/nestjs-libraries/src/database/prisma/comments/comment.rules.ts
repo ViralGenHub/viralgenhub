@@ -127,9 +127,10 @@ export const classifyComment = (text: string | null | undefined): CommentCategor
 
 // The stricter of the rules' answer and a model's: a model can only move a
 // comment towards "a person handles this", never away from it.
-const STRICTNESS: CommentCategory[] = ['spam', 'sensitive', 'criticism'];
+// Whatever the rules and each model call said, the strictest of them stands.
+const STRICTNESS: CommentCategory[] = ['spam', 'sensitive', 'criticism', 'other'];
 export const strictestCategory = (
-  rules: CommentCategory,
-  model: CommentCategory
+  first: CommentCategory,
+  ...rest: CommentCategory[]
 ): CommentCategory =>
-  STRICTNESS.find((c) => c === rules || c === model) || rules;
+  STRICTNESS.find((c) => c === first || rest.includes(c)) || first;
