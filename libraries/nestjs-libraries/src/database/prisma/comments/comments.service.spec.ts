@@ -68,7 +68,7 @@ describe('CommentsService', () => {
     const { service, items, sends } = make();
     items.rows.push(comment());
     mockPlatform([['POST', 'c1/comments', { error: { message: 'nope' } }, 400]]);
-    await expect(service.reply('o1', 'u', 'k1', 'x')).rejects.toMatchObject({ status: 502 });
+    await expect(service.reply('o1', 'u', 'k1', 'x')).rejects.toMatchObject({ status: 424 });
     expect(sends.rows[0]).toMatchObject({ status: 'FAILED', dedupeKey: null, error: 'nope' });
   });
 

@@ -75,7 +75,7 @@ export class PageTidyService {
       }
       const message = safeMessage((e as Error).message);
       await this._commentsService.platformTrouble(integration, message);
-      throw new HttpException({ code: 'platform_error', message }, 502);
+      throw new HttpException({ code: 'platform_error', message }, 424);
     }
   }
 

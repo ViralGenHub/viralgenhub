@@ -415,7 +415,7 @@ export class CommentsService {
         dedupeKey: null,
       });
       await this.platformTrouble(integration, message);
-      throw new HttpException({ code: 'platform_error', message }, 502);
+      throw new HttpException({ code: 'platform_error', message }, 424);
     }
     await this._repository.updateSend(log.id, { status: 'SENT' });
     if (kind === 'reply') {
@@ -457,7 +457,8 @@ export class CommentsService {
     } catch (e) {
       throw new HttpException(
         { code: 'platform_error', message: safeMessage((e as Error).message) },
-        502
+        // not 502: the proxy in front swaps a 502 for its own page and the reason is lost
+        424
       );
     }
   }
