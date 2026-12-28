@@ -17,6 +17,7 @@ import {
   nextSelectedId,
   ageText,
   triageKeyIgnored,
+  platformList,
 } from './idea.view';
 
 const NOW = new Date('2026-12-12T12:00:00Z');
@@ -206,5 +207,16 @@ describe('analysis helpers', () => {
     expect(md).toContain('- hook (0–4s): Open');
     expect(md).toContain('## Hook formula');
     expect(md).not.toContain('THEIR TITLE');
+  });
+});
+
+describe('platform list for the draft notice', () => {
+  it('names each platform once, joined in words', () => {
+    expect(platformList(['youtube'])).toBe('YouTube');
+    expect(platformList(['youtube', 'instagram', 'instagram-standalone'])).toBe(
+      'YouTube and Instagram'
+    );
+    expect(platformList(['youtube', 'tiktok', 'x'])).toBe('YouTube, TikTok and X');
+    expect(platformList([])).toBe('');
   });
 });

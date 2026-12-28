@@ -33,6 +33,17 @@ export class InfiniteWorkflowRegister implements OnModuleInit {
       } catch (err) {}
     }
 
+    // YouTube 30-day rule: the daily clean-up of stored idea data. Always
+    // started (the API terms require it); the fixed id keeps it to one run.
+    try {
+      await this._temporalService.client
+        ?.getRawClient()
+        ?.workflow?.start('ideaPurgeWorkflow', {
+          workflowId: 'idea-purge-workflow',
+          taskQueue: 'main',
+        });
+    } catch (err) {}
+
     // Media retention and quota (11 Dec 2026): the daily expiry of published
     // media. Starts in dry-run (logs only, deletes nothing) unless
     // MEDIA_RETENTION_MODE=on; =off stops it from being started.

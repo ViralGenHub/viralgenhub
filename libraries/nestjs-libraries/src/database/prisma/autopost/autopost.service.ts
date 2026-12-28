@@ -25,6 +25,9 @@ import {
 } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
 import { isSafePublicHttpsUrl } from '@gitroom/nestjs-libraries/dtos/webhooks/webhook.url.validator';
 import { ssrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
+import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
+import { pricing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 const parser = new Parser();
 
 // The feed address comes from the user and the article links from whoever
@@ -79,6 +82,48 @@ export async function fetchPublicText(url: string): Promise<string> {
   throw new Error('Too many redirects');
 }
 
+// few enough, with a model call and a picture each, to finish inside the
+// activity's ten minutes
+export const AUTOPOST_MAX_PER_RUN = 3;
+// about a day: hourly runs of three attempts. An item that has failed this
+// often is passed over so it does not hold back every newer one
+export const AUTOPOST_GIVE_UP_AFTER = 72;
+
+export type FeedItem = { url: string; date?: string; description: string };
+
+const timeOf = (item: FeedItem) => Date.parse(item.date || '');
+
+// Newest first, one per link; items without a link cannot be drafted. When any
+// item has no date the feed's own order is used (feeds list newest first; one
+// whose dated items run oldest first is turned round).
+export const orderFeedItems = (items: FeedItem[]) => {
+  const linked = items.filter((i) => i.url);
+  const dated = linked.filter((i) => !Number.isNaN(timeOf(i)));
+  const ordered =
+    dated.length === linked.length
+      ? [...linked].sort((a, b) => timeOf(b) - timeOf(a))
+      : dated.length > 1 && timeOf(dated[0]) < timeOf(dated[dated.length - 1])
+      ? [...linked].reverse()
+      : linked;
+  return ordered.filter(
+    (item, index) => ordered.findIndex((o) => o.url === item.url) === index
+  );
+};
+
+// What one run drafts, oldest first. `lastUrl` is the only marker kept:
+// - none (first run): the newest item only, so a new feed never floods
+// - in the feed: everything newer than it, the rest on the next run
+// - gone from the feed: only the newest few, since what is older than the
+//   marker can no longer be told apart
+export const feedItemsToHandle = (newestFirst: FeedItem[], lastUrl: string) => {
+  if (!lastUrl) {
+    return newestFirst.slice(0, 1);
+  }
+  const at = newestFirst.findIndex((i) => i.url === lastUrl);
+  const newer = newestFirst.slice(0, at === -1 ? AUTOPOST_MAX_PER_RUN : at);
+  return newer.reverse().slice(0, AUTOPOST_MAX_PER_RUN);
+};
+
 interface WorkflowChannelsState {
   messages: BaseMessage[];
   integrations: Integration[];
@@ -115,7 +160,8 @@ export class AutopostService {
     private _autopostsRepository: AutopostRepository,
     private _temporalService: TemporalService,
     private _integrationService: IntegrationService,
-    private _postsService: PostsService
+    private _postsService: PostsService,
+    private _subscriptionService: SubscriptionService
   ) {}
 
   async stopAll(org: string) {
@@ -188,37 +234,33 @@ export class AutopostService {
     return data;
   }
 
-  async loadXML(url: string) {
+  // the feed's items, newest first; undefined when it cannot be read
+  private async readFeed(url: string): Promise<FeedItem[] | undefined> {
     try {
       const { items } = await parser.parseString(await fetchPublicText(url));
-      const findLast = items.reduce(
-        (all: any, current: any) => {
-          if (dayjs(current.pubDate).isAfter(all.pubDate)) {
-            return current;
-          }
-          return all;
-        },
-        { pubDate: dayjs().subtract(100, 'years') }
+      return orderFeedItems(
+        items.map((item: any) => ({
+          url: item.link,
+          date: item.isoDate || item.pubDate,
+          description: striptags(
+            item['content:encoded'] || item.content || item.description || ''
+          )
+            .replace(/\n/g, ' ')
+            .trim(),
+        }))
       );
-
-      return {
-        success: true,
-        date: findLast.pubDate,
-        url: findLast.link,
-        description: striptags(
-          findLast?.['content:encoded'] ||
-            findLast?.content ||
-            findLast?.description ||
-            ''
-        )
-          .replace(/\n/g, ' ')
-          .trim(),
-      };
     } catch (err) {
       /** sent **/
     }
+  }
 
-    return { success: false };
+  async loadXML(url: string) {
+    const items = await this.readFeed(url);
+    if (!items) {
+      return { success: false };
+    }
+
+    return { success: true, description: '', ...items[0] };
   }
 
   static state = () =>
@@ -297,7 +339,18 @@ export class AutopostService {
     };
   }
 
+  // a picture that cannot be made must not hold back this item and every
+  // newer one: the draft is made without it
   async generatePicture(state: WorkflowChannelsState) {
+    try {
+      return await this.makePicture(state);
+    } catch (err) {
+      console.log(`Autopost ${state.id}: picture not generated`);
+      return state;
+    }
+  }
+
+  private async makePicture(state: WorkflowChannelsState) {
     const structuredOutput = model.withStructuredOutput(dallePrompt);
     const { generatedTextToBeSentToDallE } =
       await ChatPromptTemplate.fromTemplate(
@@ -319,12 +372,11 @@ export class AutopostService {
   }
 
   async schedulePost(state: WorkflowChannelsState) {
-    const nextTime = await this._postsService.findFreeDateTime(
-      state.integrations[0].organizationId
-    );
-
     const orgId = state.integrations[0].organizationId;
-    const date = nextTime + 'Z';
+    // the draft is dated on the next free slot, or now
+    const date = state.body.onSlot
+      ? (await this._postsService.findFreeDateTime(orgId)) + 'Z'
+      : new Date().toISOString();
 
     // The post is saved as a draft (checkPlanPostsLimits ignores drafts), so
     // test the channels as if scheduled and leave out the ones over their plan
@@ -397,14 +449,32 @@ export class AutopostService {
     await this._autopostsRepository.updateUrl(state.id, state.load.url);
   }
 
+  // the same rule as the API routes (PermissionsService)
+  private async planHasAutopost(orgId: string) {
+    if (!process.env.STRIPE_PUBLISHABLE_KEY) {
+      return true;
+    }
+    const subscription =
+      await this._subscriptionService.getSubscriptionByOrganizationId(orgId);
+    return !!pricing[subscription?.subscriptionTier || 'FREE']?.autoPost;
+  }
+
   async startAutopost(id: string) {
     const getPost = await this._autopostsRepository.getAutopost(id);
     if (!getPost || !getPost.active) {
       return;
     }
 
-    const load = await this.loadXML(getPost.url);
-    if (!load.success || load.url === getPost.lastUrl) {
+    if (!(await this.planHasAutopost(getPost.organizationId))) {
+      await this.stopAll(getPost.organizationId);
+      return;
+    }
+
+    const due = feedItemsToHandle(
+      (await this.readFeed(getPost.url)) || [],
+      getPost.lastUrl
+    );
+    if (!due.length) {
       return;
     }
 
@@ -447,12 +517,27 @@ export class AutopostService {
       .addEdge('update-url', END);
 
     const app = workflow.compile();
-    await app.invoke({
-      messages: [],
-      id,
-      body: getPost,
-      load,
-      integrations: integrationsToSend,
-    });
+    // one at a time: the marker moves after each draft, so a failure or a crash
+    // carries on from the last one made
+    for (const load of due) {
+      try {
+        await app.invoke({
+          messages: [],
+          id,
+          body: getPost,
+          load,
+          integrations: integrationsToSend,
+        });
+      } catch (err) {
+        const key = `autopost:failed:${id}:${load.url}`;
+        const failures = await ioRedis.incr(key);
+        await ioRedis.expire(key, 7 * 24 * 60 * 60);
+        if (failures < AUTOPOST_GIVE_UP_AFTER) {
+          throw err;
+        }
+        console.log(`Autopost ${id}: passed over an item that kept failing`);
+        await this._autopostsRepository.updateUrl(id, load.url);
+      }
+    }
   }
 }

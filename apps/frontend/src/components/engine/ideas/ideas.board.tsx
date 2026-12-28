@@ -74,8 +74,18 @@ export const IdeasBoard: FC = () => {
   const reload = useCallback(() => {
     mutate();
   }, [mutate]);
-  const { busy, undo, onApprove, onMore, onDrop, onUndo, onMarkMade, onOpenDraft } =
-    useIdeaActions(reload);
+  const {
+    busy,
+    undo,
+    onApprove,
+    onMore,
+    onDrop,
+    onUndo,
+    onMarkMade,
+    onOpenDraft,
+    made,
+    openDraft,
+  } = useIdeaActions(reload);
 
   const grouped = useMemo(
     () => groupByStatus(data?.ideas || [], hideExpired),
@@ -300,6 +310,22 @@ export const IdeasBoard: FC = () => {
           <span>{t('ideas_dropped_note', 'Idea dropped.')}</span>
           <button type="button" className="underline" onClick={() => onUndo()}>
             {t('ideas_undo', 'Undo')}
+          </button>
+        </div>
+      )}
+
+      {view !== 'hooks' && made && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-[12px] p-[8px] rounded-[8px] border border-newTableBorder text-[13px]"
+        >
+          <span>{made.text}</span>
+          <button
+            type="button"
+            className="underline"
+            onClick={() => openDraft(made.group)}
+          >
+            {t('ideas_open_draft', 'Open draft')}
           </button>
         </div>
       )}

@@ -15,6 +15,17 @@ jest.mock(
   () => ({ IdeaRepository: class {} })
 );
 
+// NX behaves like Redis, so a second approval is refused while one runs
+jest.mock('@gitroom/nestjs-libraries/redis/redis.service', () => {
+  const keys = new Set<string>();
+  return {
+    ioRedis: {
+      set: async (k: string) => (keys.has(k) ? null : (keys.add(k), 'OK')),
+      del: async (k: string) => keys.delete(k),
+    },
+  };
+});
+
 import { IdeaService } from './idea.service';
 
 type Row = Record<string, any>;
@@ -41,19 +52,48 @@ const makeRepo = () => {
       ideas.push(row);
       return row;
     },
-    update: async (org: string, id: string, d: Row) => {
+    update: async (org: string, id: string, d: Row, includeDeleted = false) => {
       const row = ideas.find((i) => i.id === id && i.organizationId === org);
-      if (!row) return 0;
+      if (!row || (row.deletedAt && !includeDeleted)) return 0;
       Object.assign(row, d);
       return 1;
     },
-    list: async (org: string) =>
-      ideas.filter((i) => i.organizationId === org && !i.deletedAt),
+    list: async (org: string, f: any) => {
+      const all = ideas.filter((i) => i.organizationId === org && !i.deletedAt);
+      const from = f.cursor ? all.findIndex((i) => i.id === f.cursor) + 1 : 0;
+      return all.slice(from, from + f.limit);
+    },
     listForSync: async (org: string) =>
       ideas.filter(
         (i) =>
           i.organizationId === org && ['APPROVED', 'MADE'].includes(i.status)
       ),
+    listStaleYoutube: async (before: Date, afterId: string, take: number) =>
+      ideas
+        .filter(
+          (i) =>
+            i.id > afterId &&
+            i.sourcePlatform === 'youtube' &&
+            i.lastSyncedAt < before &&
+            !i.externalId.startsWith('followup:') &&
+            ((!i.deletedAt && ['NEW', 'DROPPED'].includes(i.status)) ||
+              i.sourceUrl ||
+              i.sourceHook ||
+              i.score != null)
+        )
+        .sort((a, b) => (a.id < b.id ? -1 : 1))
+        .slice(0, take)
+        .map((i) => ({ ...i })),
+    purgeRow: async (r: Row, before: Date, d: Row) => {
+      const row = ideas.find(
+        (i) => i.id === r.id && i.status === r.status && i.lastSyncedAt < before
+      );
+      if (!row) return 0;
+      Object.assign(row, d);
+      return 1;
+    },
+    hasPostsInGroup: async (org: string, group: string) =>
+      posts.find((p) => p.organizationId === org && p.group === group) || null,
     findCustomerByName: async () => null,
     getCustomer: async () => ({ id: 'c1', name: 'Example Brand' }),
     findIntegrations: async (org: string, f: any) =>
@@ -259,6 +299,7 @@ describe('IdeaService.approve', () => {
   it('repeat approve of an already drafted idea creates nothing and returns the group', async () => {
     const { repo, service, createPost } = make();
     seedIdea(repo, { status: 'APPROVED', draftGroup: 'gX' });
+    repo.posts.push({ organizationId: 'orgA', group: 'gX' });
     const res: any = await service.approve('orgA', { id: 'u1' }, 'i1', {});
     expect(createPost).not.toHaveBeenCalled();
     expect(res).toMatchObject({ group: 'gX', postIds: [], existing: true });
@@ -284,6 +325,48 @@ describe('IdeaService.approve', () => {
     expect(posts.deletePost).toHaveBeenCalledWith('orgA', 'g-p1');
     expect(repo.ideas[0].status).toBe('NEW');
     expect(repo.ideas[0].draftGroup).toBeUndefined();
+  });
+
+  it('makes a new draft, still a draft, when the old one was deleted', async () => {
+    const { repo, service, createPost } = make();
+    seedIdea(repo, { status: 'APPROVED', draftGroup: 'gone' });
+    const res: any = await service.approve('orgA', { id: 'u1' }, 'i1', {});
+    expect(createPost).toHaveBeenCalledTimes(1);
+    expect(createPost.mock.calls[0][1].type).toBe('draft');
+    expect(res).toMatchObject({ group: 'g1', platforms: ['tiktok'] });
+    expect(res.existing).toBeUndefined();
+    expect(repo.ideas[0].draftGroup).toBe('g1');
+  });
+
+  it('hands back another channel\'s draft when only the first one was deleted', async () => {
+    const { repo, service, createPost } = make();
+    seedIdea(repo, { status: 'APPROVED', draftGroup: 'gone' });
+    repo.posts.push({
+      organizationId: 'orgA',
+      tag: 'idea:oe_example_youtube_0123456789',
+      group: 'g2',
+      integrationId: 'ch1',
+    });
+    const res: any = await service.approve('orgA', { id: 'u1' }, 'i1', {});
+    expect(createPost).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ group: 'g2', existing: true });
+    expect(repo.ideas[0].draftGroup).toBe('g2');
+  });
+
+  it('two approvals at once make one draft', async () => {
+    const { repo, service, createPost } = make();
+    seedIdea(repo);
+    const [a, b] = await Promise.allSettled([
+      service.approve('orgA', { id: 'u1' }, 'i1', {}),
+      service.approve('orgA', { id: 'u1' }, 'i1', {}),
+    ]);
+    expect(createPost).toHaveBeenCalledTimes(1);
+    expect([a.status, b.status].sort()).toEqual(['fulfilled', 'rejected']);
+    // the lock is released afterwards
+    repo.posts.push({ organizationId: 'orgA', group: 'g1' });
+    await expect(service.approve('orgA', { id: 'u1' }, 'i1', {})).resolves.toMatchObject({
+      existing: true,
+    });
   });
 
   it('refuses to approve a dropped idea', async () => {
@@ -448,5 +531,144 @@ describe('IdeaService status moves', () => {
     expect(repo.ideas[0]).toMatchObject({ status: 'DROPPED', dropReason: 'off_niche' });
     await service.updateStatus('orgA', 'i1', { status: 'new' });
     expect(repo.ideas[0]).toMatchObject({ status: 'NEW', dropReason: null });
+  });
+});
+
+describe('IdeaService.purgeStaleIdeas (YouTube 30-day rule)', () => {
+  const NOW = new Date('2026-12-31T00:00:00Z');
+  const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86400000);
+  const youtube = (over: Row = {}): Row => ({
+    sourcePlatform: 'youtube',
+    sourceUrl: 'https://example.com/v/1',
+    sourceChannel: 'Example Channel',
+    sourceOutlier: 5.2,
+    sourcePercentile: 98,
+    sourcePublishedAt: daysAgo(40),
+    sourceThumbnailUrl: 'https://i.ytimg.com/vi/a/b.jpg',
+    sourceEmbedUrl: 'https://www.youtube.com/embed/a',
+    sourceHook: 'Their title',
+    score: 0.8,
+    why: ['5.2x its channel'],
+    factors: { outlier: { value: 1, weight: 1, reason: '5.2x' } },
+    analysis: { belief: 'x' },
+    sound: { summary: 'x' },
+    provenance: { engine: 'e', generated_at: 'g', inputs: ['video a'] },
+    lastSyncedAt: daysAgo(31),
+    ...over,
+  });
+  const cleared = {
+    sourceUrl: null,
+    sourceChannel: null,
+    sourceOutlier: null,
+    sourcePercentile: null,
+    sourcePublishedAt: null,
+    sourceThumbnailUrl: null,
+    sourceEmbedUrl: null,
+    sourceHook: null,
+    score: null,
+    why: [],
+    provenance: { engine: 'e', generated_at: 'g' },
+    targetPlatforms: [{ platform: 'tiktok', transferProb: null, n: 0, note: '' }],
+  };
+
+  it('purges at 31 days and not at 29', async () => {
+    const { repo, service } = make();
+    seedIdea(repo, youtube({ id: 'i1' }));
+    seedIdea(repo, youtube({ id: 'i2', lastSyncedAt: daysAgo(29) }));
+    expect(await service.purgeStaleIdeas(NOW)).toBe(1);
+    expect(repo.ideas[0]).toMatchObject({ ...cleared, deletedAt: NOW });
+    expect(repo.ideas[1]).toMatchObject({ sourceHook: 'Their title', deletedAt: null });
+  });
+
+  it.each(['APPROVED', 'MADE', 'POSTED'])(
+    'keeps a %s idea with our own words, without the source data',
+    async (status) => {
+      const { repo, service } = make();
+      seedIdea(repo, youtube({ status, draftGroup: 'g1' }));
+      await service.purgeStaleIdeas(NOW);
+      expect(repo.ideas[0]).toMatchObject({
+        ...cleared,
+        status,
+        draftGroup: 'g1',
+        topic: 'Example topic',
+        claim: 'Example claim',
+        deletedAt: null,
+      });
+    }
+  );
+
+  it('soft-deletes a dropped idea and removes a title repeated as our words', async () => {
+    const { repo, service } = make();
+    seedIdea(repo, youtube({ id: 'i1', status: 'DROPPED' }));
+    seedIdea(repo, youtube({ id: 'i2', status: 'MADE', topic: 'their  TITLE', claim: 'Their title' }));
+    await service.purgeStaleIdeas(NOW);
+    expect(repo.ideas[0].deletedAt).toBe(NOW);
+    expect(repo.ideas[1]).toMatchObject({ topic: 'Idea from a YouTube video', claim: null });
+  });
+
+  it('works through batches, runs twice without harm, and leaves other sources', async () => {
+    const { repo, service } = make();
+    for (let n = 0; n < 250; n++) {
+      seedIdea(repo, youtube({ id: `y${1000 + n}`, status: n % 2 ? 'NEW' : 'APPROVED' }));
+    }
+    seedIdea(repo, youtube({ id: 'z1', sourcePlatform: 'tiktok' }));
+    seedIdea(repo, youtube({ id: 'z2', externalId: 'followup:sequel_idea:p1' }));
+    expect(await service.purgeStaleIdeas(NOW)).toBe(250);
+    expect(await service.purgeStaleIdeas(NOW)).toBe(0);
+    expect(repo.ideas.slice(250).every((i: Row) => i.sourceUrl && !i.deletedAt)).toBe(true);
+  });
+
+  it('revives a purged idea the engine pushes again, and renews an approved one', async () => {
+    const { repo, service } = make();
+    await service.upsertContract('orgA', contract());
+    await service.upsertContract('orgA', contract({ id: 'oe_example_youtube_0123456788' }));
+    repo.ideas[1].status = 'APPROVED';
+    for (const i of repo.ideas) i.lastSyncedAt = daysAgo(31);
+    await service.purgeStaleIdeas(NOW);
+    await service.upsertContract('orgA', contract());
+    await service.upsertContract('orgA', contract({ id: 'oe_example_youtube_0123456788' }));
+    for (const i of repo.ideas) {
+      expect(i).toMatchObject({ deletedAt: null, sourceUrl: 'https://example.com/v/1' });
+      expect(i.lastSyncedAt.getTime()).not.toBe(daysAgo(31).getTime());
+    }
+    expect(repo.ideas[1].status).toBe('APPROVED');
+  });
+});
+
+describe('IdeaService.list platform filter', () => {
+  // 450 ideas; every third one targets Instagram (150), written in mixed case
+  const seeded = () => {
+    const { repo, service } = make();
+    for (let n = 0; n < 450; n++) {
+      seedIdea(repo, {
+        id: `p${n}`,
+        targetPlatforms: [{ platform: n % 3 === 2 ? 'InstaGram' : 'tiktok' }],
+      });
+    }
+    return service;
+  };
+
+  it('counts the limit in matching ideas and follows the cursor to the end', async () => {
+    const service = seeded();
+    const first = await service.list('orgA', { platform: 'instagram' } as any);
+    expect(first.ideas).toHaveLength(100);
+    expect(first.ideas[99].id).toBe('p299');
+    expect(first.nextCursor).toBe('p299');
+    const second = await service.list('orgA', {
+      platform: 'INSTAGRAM',
+      cursor: first.nextCursor,
+    } as any);
+    expect(second.ideas).toHaveLength(50);
+    expect(second.ideas[0].id).toBe('p302');
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it('has no next page when the matches end exactly on the limit', async () => {
+    const res = await seeded().list('orgA', {
+      platform: 'instagram',
+      limit: 150,
+    } as any);
+    expect(res.ideas).toHaveLength(150);
+    expect(res.nextCursor).toBeNull();
   });
 });
