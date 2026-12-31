@@ -17,6 +17,25 @@ export const ConnectHelpLink: FC<{ identifier: string }> = ({ identifier }) => {
   if (!url) return null;
   return (
     <div className="flex flex-col gap-[8px]">
+      {identifier === 'hashnode' && (
+        <div
+          role="note"
+          className="rounded-[8px] border border-newTableBorder p-[12px] text-[13px] leading-[18px]"
+        >
+          {t(
+            'vgh_hashnode_pro_note',
+            "Hashnode only allows posting through its API on publications with Hashnode Pro ($5 a month, paid to Hashnode). You'll need Pro on the blog you connect, and a personal access token from Hashnode: Account Settings, then Developer."
+          )}{' '}
+          <a
+            href="https://hashnode.com/pro"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline"
+          >
+            {t('vgh_hashnode_pro_link', 'About Hashnode Pro')}
+          </a>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-[12px]">
         {!!keyPage && (
           <a

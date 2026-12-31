@@ -42,3 +42,36 @@ describe('HashnodeProvider.handleErrors', () => {
     expect(provider.handleErrors('{}', 500)).toBeUndefined();
   });
 });
+
+describe('HashnodeProvider.authenticate', () => {
+  const provider = new HashnodeProvider();
+  const code = Buffer.from(JSON.stringify({ apiKey: 'test' })).toString('base64');
+  const connect = (body: unknown) => {
+    jest.spyOn(global, 'fetch').mockResolvedValueOnce({
+      status: 200,
+      json: async () => body,
+    } as Response);
+    return provider.authenticate({ code, codeVerifier: '' });
+  };
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('says Pro is needed when Hashnode refuses the connect query', async () => {
+    expect(
+      await connect({
+        errors: [
+          {
+            message: 'Publication does not have an active Pro plan',
+            extensions: { code: 'FORBIDDEN' },
+          },
+        ],
+      })
+    ).toBe(HASHNODE_PRO_REQUIRED_MESSAGE);
+  });
+
+  it('still says invalid credentials for a bad token', async () => {
+    expect(await connect({ errors: [{ message: 'Unauthenticated' }] })).toBe(
+      'Invalid credentials'
+    );
+  });
+});
