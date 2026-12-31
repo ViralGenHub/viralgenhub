@@ -1325,6 +1325,12 @@ export class PostsService {
           id: integration.id,
           identifier: integration.providerIdentifier,
           name: integration.name,
+          // more than one item = a first comment or a thread
+          firstCommentUnsupported:
+            (post.value || []).length > 1 &&
+            !this._integrationManager.supportsFirstComment(
+              integration.providerIdentifier
+            ),
           valid,
           settingsError,
           errors,

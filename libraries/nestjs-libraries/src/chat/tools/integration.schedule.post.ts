@@ -11,6 +11,10 @@ import { Integration } from '@prisma/client';
 import { CreatePostDto } from '@gitroom/nestjs-libraries/dtos/posts/create.post.dto';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import {
+  FIRST_COMMENT_CODE,
+  firstCommentError,
+} from '@gitroom/helpers/utils/feature.errors';
+import {
   ValidUrlExtension,
   ValidUrlPath,
 } from '@gitroom/helpers/utils/valid.url.path';
@@ -110,7 +114,7 @@ If validation fails, the result contains output.errors describing what to fix; t
                   })
                 )
                 .describe(
-                  'first item is the post, every other item is the comments'
+                  'first item is the post, every other item is the comments. Comments only work on channels where integrationList says firstComment is true'
                 ),
               settings: z
                 .array(
@@ -209,6 +213,18 @@ If validation fails, the result contains output.errors describing what to fix; t
           },
         ]
       );
+
+      if (validation.firstCommentUnsupported) {
+        return {
+          output: {
+            errors: `${FIRST_COMMENT_CODE}: ${
+              validation.name
+            }: ${firstCommentError(
+              validation.identifier
+            )} Send only the first item of postsAndComments for this channel.`,
+          },
+        };
+      }
 
       if (validation.emptyContent) {
         return {

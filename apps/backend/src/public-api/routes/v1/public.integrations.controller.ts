@@ -61,6 +61,12 @@ import {
 import { getValidationSchemas } from '@gitroom/nestjs-libraries/chat/validation.schemas.helper';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { RefreshToken } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import {
+  FIRST_COMMENT_CODE,
+  PLATFORM_CODE,
+  firstCommentError,
+  platformError,
+} from '@gitroom/helpers/utils/feature.errors';
 import { PostValidationException } from '@gitroom/backend/api/routes/posts.validation.exception';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import { SuperAdminGuard } from '@gitroom/backend/services/auth/super.admin.guard';
@@ -312,13 +318,25 @@ export class PublicIntegrationsController {
       body.posts
     );
 
-    const fail = (item: (typeof validation)[number], error: string) => {
+    const fail = (
+      item: (typeof validation)[number],
+      error: string,
+      code?: string
+    ) => {
       throw new PostValidationException({
         provider: item.identifier,
         name: item.name,
         error,
+        ...(code ? { code } : {}),
       });
     };
+
+    // Drafts too: a draft scheduled later would lose its comment silently.
+    for (const item of validation) {
+      if (item.firstCommentUnsupported) {
+        fail(item, firstCommentError(item.identifier), FIRST_COMMENT_CODE);
+      }
+    }
 
     for (const item of validation) {
       if (item.emptyContent) {
@@ -444,6 +462,9 @@ export class PublicIntegrationsController {
         id: integration.id,
         name: integration.customName || integration.name,
         identifier: integration.providerIdentifier,
+        firstComment: this._integrationManager.supportsFirstComment(
+          integration.providerIdentifier
+        ),
         picture: integration.picture,
         disabled: integration.disabled,
         profile: integration.profile,
@@ -469,7 +490,10 @@ export class PublicIntegrationsController {
         .getAllowedSocialsIntegrations()
         .includes(integration)
     ) {
-      throw new HttpException({ msg: 'Integration not allowed' }, 400);
+      throw new HttpException(
+        { msg: platformError(integration), code: PLATFORM_CODE },
+        400
+      );
     }
 
     // Same rule as the dashboard route: a hidden / coming-soon provider only
@@ -492,7 +516,10 @@ export class PublicIntegrationsController {
         await this._earlyAccessService.approvedProviders(org.id)
       )
     ) {
-      throw new HttpException({ msg: 'Integration not allowed' }, 400);
+      throw new HttpException(
+        { msg: platformError(integration), code: PLATFORM_CODE },
+        400
+      );
     }
 
     // A provider migrated via MIGRATE_PROVIDERS reconnects through its target

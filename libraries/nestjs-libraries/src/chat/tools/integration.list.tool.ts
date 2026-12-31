@@ -4,12 +4,16 @@ import {
 import { createTool } from '@mastra/core/tools';
 import { Injectable } from '@nestjs/common';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
+import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import z from 'zod';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 
 @Injectable()
 export class IntegrationListTool implements AgentToolInterface {
-  constructor(private _integrationService: IntegrationService) {}
+  constructor(
+    private _integrationService: IntegrationService,
+    private _integrationManager: IntegrationManager
+  ) {}
   name = 'integrationList';
 
   run() {
@@ -40,6 +44,12 @@ export class IntegrationListTool implements AgentToolInterface {
             name: z.string(),
             picture: z.string(),
             platform: z.string(),
+            firstComment: z
+              .boolean()
+              .optional()
+              .describe(
+                'Whether a post on this channel can carry a first comment or a thread'
+              ),
           })
         ),
       }),
@@ -60,6 +70,9 @@ export class IntegrationListTool implements AgentToolInterface {
               disabled: p.disabled,
               picture: p.picture || '/no-picture.jpg',
               platform: p.providerIdentifier,
+              firstComment: this._integrationManager.supportsFirstComment(
+                p.providerIdentifier
+              ),
               display: p.profile,
               type: p.type,
               customer: p.customer

@@ -13,6 +13,8 @@ export type PostValidationError = {
   name: string;
   /** The readable validation error. */
   error: string;
+  /** Stable code for scripts, documented on viralgenhub.com/developers. */
+  code?: string;
 };
 
 export class PostValidationException extends HttpException {
@@ -27,7 +29,7 @@ export class PostValidationExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse();
     const status = exception.getStatus();
-    const { provider, name, error } =
+    const { provider, name, error, code } =
       exception.getResponse() as PostValidationError;
 
     response.status(status).json({
@@ -35,6 +37,7 @@ export class PostValidationExceptionFilter implements ExceptionFilter {
       provider,
       name,
       message: error,
+      ...(code ? { code } : {}),
     });
   }
 }
