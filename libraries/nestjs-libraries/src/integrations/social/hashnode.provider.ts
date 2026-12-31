@@ -21,7 +21,7 @@ import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 const HASHNODE_API_URL = 'https://gql-beta.hashnode.com';
 
 export const HASHNODE_PRO_REQUIRED_MESSAGE =
-  'Hashnode now requires a Hashnode Pro plan on your blog to post through its API. Upgrade your blog to Pro in Hashnode → Billing, then try again.';
+  'Hashnode needs a Hashnode Pro plan on this publication before ViralGenHub can post to it. Upgrade that blog to Pro in Hashnode → Billing (see hashnode.com/pro), then try again.';
 
 export class HashnodeProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 3; // Hashnode has lenient publishing limits
@@ -94,12 +94,7 @@ export class HashnodeProvider extends SocialAbstract implements SocialProvider {
   }) {
     const body = JSON.parse(Buffer.from(params.code, 'base64').toString());
     try {
-      const {
-        data: {
-          me: { name, id, profilePicture, username },
-        },
-      } = await (
-        await fetch(HASHNODE_API_URL, {
+      const response = await fetch(HASHNODE_API_URL, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -117,8 +112,20 @@ export class HashnodeProvider extends SocialAbstract implements SocialProvider {
                     }
                 `,
           }),
-        })
-      ).json();
+        });
+      const result = await response.json();
+
+      // Without Pro, Hashnode refuses even this query: say so, not "Invalid credentials".
+      if (result?.errors?.length || !result?.data?.me) {
+        return (
+          this.handleErrors(
+            JSON.stringify(result?.errors || result || {}),
+            response.status
+          )?.value || 'Invalid credentials'
+        );
+      }
+
+      const { name, id, profilePicture, username } = result.data.me;
 
       return {
         refreshToken: '',
