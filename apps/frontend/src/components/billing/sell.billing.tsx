@@ -102,7 +102,7 @@ const useComparison = (): Group[] => {
           key: 'plugs',
           label: t(
             'vgh_cmp_plugs',
-            'Plugs automations (Bluesky, X (Twitter), Threads, LinkedIn Pages)'
+            'Plugs automations (Bluesky; X (Twitter) on paid plans)'
           ),
           cells: all,
         },

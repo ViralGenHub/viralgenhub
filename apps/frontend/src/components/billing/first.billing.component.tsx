@@ -390,7 +390,7 @@ export const useBillingFeatures = (tier: string) => {
       list.push({
         key: 'vgh_feature_plugs',
         defaultValue:
-          'Plugs automations (Bluesky, X (Twitter), Threads, LinkedIn Pages)',
+          'Plugs automations (Bluesky; X (Twitter) on paid plans)',
       });
       list.push({
         key: 'vgh_feature_shortlinks',
