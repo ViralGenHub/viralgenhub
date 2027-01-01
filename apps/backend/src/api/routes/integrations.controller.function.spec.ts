@@ -1,4 +1,7 @@
 import 'reflect-metadata';
+jest.mock('@gitroom/nestjs-libraries/upload/upload.factory', () => ({
+  UploadFactory: { createStorage: () => ({}) },
+}));
 jest.mock(
   '@gitroom/nestjs-libraries/integrations/integration.manager',
   () => ({ IntegrationManager: class {}, stripSecretKeys: (v: any) => v })
