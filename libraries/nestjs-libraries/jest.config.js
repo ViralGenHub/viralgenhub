@@ -22,6 +22,7 @@ module.exports = {
     '<rootDir>/libraries/helpers/src/auth/two.factor.nudge.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/custom.fetch.func.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/early.access.intent.spec.ts',
+    '<rootDir>/libraries/helpers/src/utils/feature.errors.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/platform.status.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/workspace.roles.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/whats.new.spec.ts',

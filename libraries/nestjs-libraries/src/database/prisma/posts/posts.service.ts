@@ -1331,6 +1331,9 @@ export class PostsService {
             !this._integrationManager.supportsFirstComment(
               integration.providerIdentifier
             ),
+          // no comment() at all: the workflow publishes the first item alone
+          firstCommentImpossible:
+            (post.value || []).length > 1 && !provider.comment,
           valid,
           settingsError,
           errors,

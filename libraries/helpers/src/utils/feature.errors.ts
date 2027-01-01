@@ -10,3 +10,26 @@ export const firstCommentError = (identifier: string) =>
 
 export const platformError = (identifier: string) =>
   `${identifier} cannot be connected on ViralGenHub at the moment. What works where: ${PAGE}`;
+
+// The composer's warning before scheduling, from the /posts/valid answer.
+// `never` has no way to send a second item at all; `untested` has code for it
+// that has not been seen working. Both are empty when there is nothing to say.
+export const firstCommentWarning = (
+  channels: {
+    name: string;
+    identifier: string;
+    firstCommentUnsupported?: boolean;
+    firstCommentImpossible?: boolean;
+  }[]
+) => {
+  const label = (c: { name: string; identifier: string }) => {
+    const platform = c.identifier.split('-')[0];
+    return `${platform.charAt(0).toUpperCase()}${platform.slice(1)} (${c.name})`;
+  };
+  return {
+    never: channels.filter((c) => c.firstCommentImpossible).map(label),
+    untested: channels
+      .filter((c) => c.firstCommentUnsupported && !c.firstCommentImpossible)
+      .map(label),
+  };
+};
