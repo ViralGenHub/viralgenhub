@@ -249,7 +249,7 @@ export class AuthService {
     );
     const providerUser = await providerInstance.getUser(providerToken);
 
-    if (!providerUser?.id) {
+    if (!providerUser || !providerUser.id) {
       throw new Error('Invalid provider token');
     }
 
@@ -489,7 +489,7 @@ export class AuthService {
     const providerInstance = this._providerManager.getProvider(provider);
     const token = await providerInstance.getToken(code, redirectUri);
     const user = await providerInstance.getUser(token);
-    if (!user?.id) {
+    if (!user || !user.id) {
       throw new Error('Invalid user');
     }
     const checkExists = await this.getUserForProviderLogin(
