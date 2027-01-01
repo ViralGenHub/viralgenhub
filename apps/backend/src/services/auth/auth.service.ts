@@ -23,6 +23,8 @@ import {
 import { ForgotReturnPasswordDto } from '@gitroom/nestjs-libraries/dtos/auth/forgot-return.password.dto';
 import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
 import { NewsletterService } from '@gitroom/nestjs-libraries/newsletter/newsletter.service';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
+import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 
 // ViralGenHub: a self-explanatory activation email. A bare "click here" link
 // with no context is a strong spam signal for Gmail and Outlook.
@@ -60,6 +62,9 @@ const newDeviceEmail = (
 <p><a href="${secureUrl}" style="display:inline-block;background:#b91c1c;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">This wasn't me</a></p>
 <p style="font-size:13px;color:#6b7280">If the button does not work, copy this link into your browser:<br><span style="word-break:break-all">${secureUrl}</span></p>
 `;
+
+// How long a social sign-in handle can be turned into an account or a login.
+const PROVIDER_HANDLE_TTL_SECONDS = 15 * 60;
 
 // What the controller knows about the request that is signing in.
 export type SessionMeta = {
@@ -238,9 +243,13 @@ export class AuthService {
     userAgent: string
   ) {
     const providerInstance = this._providerManager.getProvider(provider);
-    const providerUser = await providerInstance.getUser(body.providerToken);
+    const providerToken = await this.useProviderHandle(
+      provider,
+      body.providerToken
+    );
+    const providerUser = await providerInstance.getUser(providerToken);
 
-    if (!providerUser) {
+    if (!providerUser?.id) {
       throw new Error('Invalid provider token');
     }
 
@@ -274,13 +283,37 @@ export class AuthService {
 
     try {
       if (providerInstance?.postRegistration) {
-        await providerInstance.postRegistration(body.providerToken, create.id);
+        await providerInstance.postRegistration(providerToken, create.id);
       }
     } catch (err) {
       // Don't fail registration if postRegistration fails
     }
 
     return create.users[0].user;
+  }
+
+  // The client never holds or sends the provider's own token. After the code
+  // exchange it gets a random handle, which names the token in Redis: tied to
+  // one provider, short-lived, good for one use and not a session.
+  private async issueProviderHandle(provider: string, providerToken: string) {
+    const handle = makeSecureId(64);
+    await ioRedis.set(
+      `providerToken:${provider}:${handle}`,
+      providerToken,
+      'EX',
+      PROVIDER_HANDLE_TTL_SECONDS
+    );
+    return handle;
+  }
+
+  private async useProviderHandle(provider: string, handle: string) {
+    const key = `providerToken:${provider}:${handle}`;
+    const providerToken = handle ? await ioRedis.get(key) : null;
+    // of two requests with one handle, only the one that deletes it goes on
+    if (!providerToken || !(await ioRedis.del(key))) {
+      throw new Error('Invalid provider token');
+    }
+    return providerToken;
   }
 
   // One account per verified e-mail: users are unique on (email, providerName)
@@ -435,7 +468,7 @@ export class AuthService {
     const providerInstance = this._providerManager.getProvider(provider);
     const token = await providerInstance.getToken(code, redirectUri);
     const user = await providerInstance.getUser(token);
-    if (!user) {
+    if (!user?.id) {
       throw new Error('Invalid user');
     }
     const checkExists = await this.getUserForProviderLogin(
@@ -447,7 +480,7 @@ export class AuthService {
       return this.completeLogin(checkExists, meta);
     }
 
-    return { token };
+    return { token: await this.issueProviderHandle(provider, token) };
   }
 
   // set by a super admin (admin.controller); the middleware refuses the

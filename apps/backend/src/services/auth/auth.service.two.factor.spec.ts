@@ -36,6 +36,7 @@ jest.mock('@gitroom/helpers/auth/auth.service', () => {
 
 import { AuthService, SessionMeta } from './auth.service';
 import { signPurposeToken } from '@gitroom/helpers/auth/purpose.tokens';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 
 const ip = '203.0.113.9';
 const ua = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/120.0 Safari/537.36';
@@ -137,6 +138,8 @@ describe('AuthService: sign-in with and without 2FA', () => {
       const res = await svc.checkExists('GOOGLE', 'code', 'https://x/cb');
       expect(res.challenge).toBeUndefined();
       expect(decode(res.jwt!).id).toBe('u1');
+      // the handle the code exchange would have issued
+      await ioRedis.set('providerToken:GOOGLE:t', 'provider-token');
       const login = await svc.routeAuth(
         'GOOGLE' as any,
         { providerToken: 't' } as any,
@@ -183,6 +186,8 @@ describe('AuthService: sign-in with and without 2FA', () => {
       expect(res.challenge).toBeDefined();
       expect(security.createSession).not.toHaveBeenCalled();
 
+      // the handle the code exchange would have issued
+      await ioRedis.set('providerToken:GOOGLE:t', 'provider-token');
       const viaRoute = await svc.routeAuth(
         'GOOGLE' as any,
         { providerToken: 't' } as any,
