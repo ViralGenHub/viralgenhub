@@ -569,7 +569,12 @@ export const AddProviderComponent: FC<{
     }
     const action = decideEarlyIntent(takeEarlyIntent(browserStore()), social);
     if (action.kind === 'connect') {
-      setHighlight(action.item.identifier);
+      // a merged-away Mastodon tile lives on as 'mastodon'
+      setHighlight(
+        tiles.some((p) => p.identifier === action.item.identifier)
+          ? action.item.identifier
+          : 'mastodon'
+      );
       toaster.show(
         t(
           'vgh_early_connect_now',
