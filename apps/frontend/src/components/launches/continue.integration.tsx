@@ -28,6 +28,12 @@ interface SuccessState {
   message: string;
 }
 
+// This browser did not ask for the connection: where the channel goes
+interface ConfirmState {
+  platform: string;
+  workspace: string;
+}
+
 export const ContinueIntegration: FC<{
   provider: string;
   searchParams: any;
@@ -43,6 +49,7 @@ export const ContinueIntegration: FC<{
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [twoStepState, setTwoStepState] = useState<TwoStepState | null>(null);
   const [successState, setSuccessState] = useState<SuccessState | null>(null);
+  const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   // Helper to handle navigation - redirects if logged or returnURL exists, otherwise shows inline
@@ -121,14 +128,15 @@ export const ContinueIntegration: FC<{
     return searchParams;
   }, []);
 
-  useEffect(() => {
+  const connect = useCallback((confirmed: boolean) => {
     (async () => {
       const timezone = String(dayjs.tz().utcOffset());
 
       // Try public endpoint first (handles both public and fallback scenarios)
       let data = await fetch(`/integrations/social-connect/${provider}`, {
         method: 'POST',
-        body: JSON.stringify({ ...modifiedParams, timezone }),
+        // after the page's parameters: only the button below confirms
+        body: JSON.stringify({ ...modifiedParams, timezone, confirmed }),
       });
 
       // If public endpoint fails with specific errors, try authenticated endpoint
@@ -141,9 +149,18 @@ export const ContinueIntegration: FC<{
         ) {
           data = await fetch(`/integrations/social-connect/${provider}`, {
             method: 'POST',
-            body: JSON.stringify({ ...modifiedParams, timezone }),
+            body: JSON.stringify({ ...modifiedParams, timezone, confirmed }),
           });
         }
+      }
+
+      if (data.status === HttpStatusCode.PreconditionRequired) {
+        const { confirm } = await data.json().catch(() => ({}));
+        setConfirmState({
+          platform: confirm?.platform || provider,
+          workspace: confirm?.workspace || '',
+        });
+        return;
       }
 
       if (searchParams.state) {
@@ -222,6 +239,10 @@ export const ContinueIntegration: FC<{
         'Channel Updated'
       );
     })();
+  }, []);
+
+  useEffect(() => {
+    connect(false);
   }, []);
 
   const onSave = useCallback(
@@ -379,6 +400,53 @@ export const ContinueIntegration: FC<{
                 isSaving={isSaving}
               />
             </IntegrationContext.Provider>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // The platform sent back a browser that did not ask for the connection
+  if (confirmState) {
+    const values = {
+      platform: confirmState.platform,
+      workspace: confirmState.workspace,
+      interpolation: { escapeValue: false },
+    };
+    return (
+      <div className="flex flex-1 items-center justify-center text-white relative overflow-hidden">
+        <div className="relative z-10 w-full max-w-[550px] mx-auto px-[20px]">
+          <div className="bg-[#1A1919] rounded-[16px] p-[32px] flex flex-col gap-[24px] text-center">
+            <h1 className="text-[24px] leading-[32px] font-semibold">
+              {t(
+                'vgh_connect_confirm_title',
+                'Connect your {{platform}} to the workspace "{{workspace}}"?',
+                values
+              )}
+            </h1>
+            <p className="text-[14px] text-gray-400">
+              {t(
+                'vgh_connect_confirm_workspace',
+                'Whoever manages the workspace "{{workspace}}" will be able to schedule and publish posts from your {{platform}} account. Only continue if you started this connection yourself, or you trust whoever sent you the link.',
+                values
+              )}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmState(null);
+                connect(true);
+              }}
+              className="bg-[#612BD3] hover:bg-[#7B3FF2] text-white rounded-[8px] py-[12px] px-[16px] text-[14px] font-semibold transition-colors"
+            >
+              {t('vgh_connect_confirm_continue', 'Yes, connect my account')}
+            </button>
+            <p className="text-[12px] text-gray-400">
+              {t(
+                'vgh_connect_confirm_close',
+                'Not what you expected? Close this page and nothing will be connected.'
+              )}
+            </p>
           </div>
         </div>
       </div>

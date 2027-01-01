@@ -27,6 +27,7 @@ import {
   TRUST_DEVICE_DAYS,
 } from '@gitroom/helpers/auth/two.factor';
 import { HttpException } from '@nestjs/common';
+import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 
 // The one place a login cookie is written (register, login, OAuth, activation
 // all come through here). Cookie and JWT expire together.
@@ -80,6 +81,21 @@ export const removeAuth = (res: Response) => {
     maxAge: -1,
   });
   res.header('logout', 'true');
+};
+
+// The browser that asks for a channel connection keeps a cookie, stored with
+// the connection state: when the platform sends another browser back, that one
+// is asked before the channel is connected
+export const connectBrowser = (req: Request, res: Response) => {
+  const browser = req.cookies?.connect || makeSecureId(32);
+  res.cookie('connect', browser, {
+    domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+    ...(!process.env.NOT_SECURED
+      ? { secure: true, httpOnly: true, sameSite: 'lax' }
+      : {}),
+    expires: new Date(Date.now() + 1000 * 60 * 60),
+  });
+  return browser;
 };
 
 // the same origins main.ts lets through CORS with credentials

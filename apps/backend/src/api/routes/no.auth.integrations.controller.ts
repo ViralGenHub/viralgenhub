@@ -5,8 +5,10 @@ import {
   HttpException,
   Param,
   Post,
+  Req,
   UseFilters,
 } from '@nestjs/common';
+import { Request } from 'express';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { ConnectIntegrationDto } from '@gitroom/nestjs-libraries/dtos/integrations/connect.integration.dto';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
@@ -47,7 +49,8 @@ export class NoAuthIntegrationsController {
   @UseFilters(new NotEnoughScopesFilter())
   async connectSocialMedia(
     @Param('integration') integration: string,
-    @Body() body: ConnectIntegrationDto
+    @Body() body: ConnectIntegrationDto,
+    @Req() req: Request
   ) {
     if (
       !this._integrationManager
@@ -77,6 +80,26 @@ export class NoAuthIntegrationsController {
     }
 
     const org = await this._organizationService.getOrgById(organization);
+
+    // The dashboard leaves a cookie in the browser that asked for the
+    // connection. A browser without it was only given the platform's link (an
+    // invite link, the public API), so its owner is told where the channel goes
+    // and asked first. Nothing of the state is used up, the page sends it
+    // again. Without HTTPS the frontend and the backend share no cookies
+    if (!process.env.NOT_SECURED && body.confirmed !== true) {
+      const browser = await ioRedis.get(`browser:${body.state}`);
+      if (!browser || browser !== req.cookies?.connect) {
+        throw new HttpException(
+          {
+            confirm: {
+              platform: integrationProvider.name,
+              workspace: org?.name,
+            },
+          },
+          428
+        );
+      }
+    }
 
     if (!integrationProvider.customFields) {
       await ioRedis.del(`login:${body.state}`);
