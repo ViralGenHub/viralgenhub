@@ -47,6 +47,11 @@ const copilotCors = () => ({
   credentials: !process.env.NOT_SECURED,
 });
 
+// By default the runtime copies the browser's Authorization and X-* headers onto
+// the request to the AI provider. The provider needs none of them, and a copied
+// Authorization header replaces our own key there.
+const FORWARD_NO_HEADERS = { deny: ['authorization'], denyPrefixes: ['x-'] };
+
 // The app mounts CopilotKit on every page, for every plan, and it first asks the
 // runtime to describe itself. That calls no model. Everything else does.
 const isRuntimeInfo = (body: any) =>
@@ -83,7 +88,7 @@ export class CopilotController {
     const copilotRuntimeHandler = copilotRuntimeNodeHttpEndpoint({
       endpoint: '/copilot/chat',
       cors: copilotCors(),
-      runtime: new CopilotRuntime(),
+      runtime: new CopilotRuntime({ forwardHeaders: FORWARD_NO_HEADERS }),
       serviceAdapter: copilotServiceAdapter(),
     });
 
@@ -140,6 +145,7 @@ export class CopilotController {
 
     const runtime = new CopilotRuntime({
       agents,
+      forwardHeaders: FORWARD_NO_HEADERS,
     });
 
     const copilotRuntimeHandler = copilotRuntimeNodeHttpEndpoint({
