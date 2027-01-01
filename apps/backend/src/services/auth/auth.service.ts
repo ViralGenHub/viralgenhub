@@ -374,7 +374,12 @@ export class AuthService {
       return false;
     }
 
-    const resetValues = signPurposeToken('reset', { id: user.id });
+    // `v` ties the link to the account as it is now: using it (or any other
+    // password reset) moves tokenVersion, and the link stops working
+    const resetValues = signPurposeToken('reset', {
+      id: user.id,
+      v: user.tokenVersion || 0,
+    });
 
     await this._emailService.sendEmailSync(
       user.email,
@@ -383,13 +388,29 @@ export class AuthService {
     );
   }
 
-  forgotReturn(body: ForgotReturnPasswordDto) {
-    const user = verifyPurposeToken(body.token, 'reset');
-    if (!user) {
+  async forgotReturn(body: ForgotReturnPasswordDto) {
+    const token = verifyPurposeToken<{ id: string; v?: number }>(
+      body.token,
+      'reset'
+    );
+    if (!token || typeof token.v !== 'number') {
+      return false;
+    }
+    const user = await this._userService.getUserById(token.id);
+    if (!user || (user.tokenVersion || 0) !== token.v) {
       return false;
     }
 
-    return this._userService.updatePassword(user.id, body.password);
+    // the version is part of the update, so of two requests with one link
+    // only one can write
+    return this._userService
+      .updatePassword(token.id, body.password, token.v)
+      .catch((err) => {
+        if (err?.code === 'P2025') {
+          return false;
+        }
+        throw err;
+      });
   }
 
   async activate(code: string, tracking: string, meta: SessionMeta = {}) {
