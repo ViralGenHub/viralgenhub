@@ -119,3 +119,40 @@ describe('register and login errors', () => {
     }
   );
 });
+
+describe('social sign-in takes JSON only', () => {
+  const call = async (type: string) => {
+    const res: any = {};
+    res.status = jest.fn(() => res);
+    res.send = jest.fn(() => res);
+    res.json = jest.fn(() => res);
+    res.header = jest.fn(() => res);
+    const checkExists = jest.fn(async () => ({ token: 't' }));
+    const controller = new AuthController({ checkExists } as any, {} as any);
+    await controller.oauthExists(
+      { headers: { 'content-type': type }, cookies: {} } as any,
+      'code',
+      undefined,
+      'state',
+      'GOOGLE',
+      res,
+      '203.0.113.9',
+      'ua'
+    );
+    return checkExists;
+  };
+
+  it.each(['application/json', 'Application/JSON; charset=utf-8'])(
+    'accepts %s',
+    async (type) => expect(await call(type)).toHaveBeenCalled()
+  );
+
+  it.each([
+    'application/x-www-form-urlencoded; a=application/json',
+    'multipart/form-data; boundary=application/json',
+    'text/plain;application/json',
+    'application/jsonx',
+  ])('refuses %s', async (type) =>
+    expect(await call(type)).not.toHaveBeenCalled()
+  );
+});

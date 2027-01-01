@@ -381,8 +381,13 @@ export class AuthController {
     @ClientIp() ip: string,
     @UserAgent() userAgent: string
   ) {
-    // a cross-site form post can spoof any body field, a json body cannot
-    if (!req.headers['content-type']?.includes('application/json')) {
+    // a cross-site form post can spoof any body field, a json body cannot.
+    // The whole media type is matched: a form type can carry any parameter
+    if (
+      !/^application\/json\s*(;\s*charset=[\w-]+\s*)?$/i.test(
+        req.headers['content-type'] || ''
+      )
+    ) {
       return response.status(400).send('Invalid request');
     }
 
