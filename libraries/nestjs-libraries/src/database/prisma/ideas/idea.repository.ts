@@ -217,6 +217,18 @@ export class IdeaRepository {
     });
   }
 
+  // what the drafts in these groups hold, for the "needs media" label
+  postsInGroups(orgIds: string[], groups: string[]) {
+    return this._post.model.post.findMany({
+      where: {
+        organizationId: { in: orgIds },
+        group: { in: groups },
+        deletedAt: null,
+      },
+      select: { group: true, image: true },
+    });
+  }
+
   postGroup(orgId: string, postId: string) {
     return this._post.model.post.findFirst({
       where: { id: postId, organizationId: orgId },

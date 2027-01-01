@@ -39,8 +39,8 @@ const errorReason = (body: any, t: ReturnType<typeof useT>) => {
       );
     case 'plan_post_limit':
       return t(
-        'ideas_ws_post_limit',
-        'That workspace has used all the posts in its plan this month'
+        'ideas_post_limit',
+        'The posts in that workspace’s plan are used up for this month'
       );
     case 'nothing_to_send':
       return t(

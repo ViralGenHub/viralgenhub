@@ -105,6 +105,10 @@ const makeRepo = () => {
       ),
     postsWithTag: async (org: string, tag: string) =>
       posts.filter((p) => p.organizationId === org && p.tag === tag),
+    postsInGroups: async (orgs: string[], groups: string[]) =>
+      posts.filter(
+        (p) => orgs.includes(p.organizationId) && groups.includes(p.group)
+      ),
     postGroup: async () => ({ group: 'g1' }),
   };
   return repo;
@@ -670,5 +674,30 @@ describe('IdeaService.list platform filter', () => {
     } as any);
     expect(res.ideas).toHaveLength(150);
     expect(res.nextCursor).toBeNull();
+  });
+});
+
+describe('IdeaService draft media mark', () => {
+  const draft = (image: string | null) => ({
+    organizationId: 'orgA',
+    group: 'g1',
+    image,
+    tag: 'other',
+    state: 'DRAFT',
+  });
+  const listed = async (image: string | null, sync = true) => {
+    const { repo, service } = make();
+    seedIdea(repo, { status: 'APPROVED', draftGroup: 'g1' });
+    repo.posts.push(draft(image) as any);
+    return (await service.list('orgA', {} as any, sync)).ideas[0] as any;
+  };
+
+  it('marks a draft with no picture or video', async () => {
+    expect((await listed('[]')).draftNeedsMedia).toBe(true);
+    expect((await listed('[{"id":"m"}]')).draftNeedsMedia).toBe(false);
+  });
+
+  it('adds nothing to public API reads', async () => {
+    expect((await listed('[]', false)).draftNeedsMedia).toBeUndefined();
   });
 });

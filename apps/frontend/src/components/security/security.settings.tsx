@@ -1,7 +1,7 @@
 'use client';
 
 import { FC, ReactNode, useCallback, useEffect, useState } from 'react';
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import { toDataURL } from 'qrcode';
 import { startRegistration } from '@simplewebauthn/browser';
 import clsx from 'clsx';
@@ -502,8 +502,12 @@ export const SecuritySettings: FC = () => {
   const { data: status, mutate } = useSWR('security-status', async () =>
     (await fetchData('/security/status')).json()
   );
+  const { mutate: globalMutate } = useSWRConfig();
+  // /user/self carries the `security` block the reminder banner reads
+  // (security.notice.tsx): read it again so the banner follows at once
   const reload = useCallback(() => {
     mutate();
+    globalMutate('/user/self');
   }, []);
 
   if (!status) {

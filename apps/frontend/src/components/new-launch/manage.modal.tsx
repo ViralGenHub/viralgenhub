@@ -31,6 +31,7 @@ import { RepeatComponent } from '@gitroom/frontend/components/launches/repeat.co
 import { TagsComponent } from '@gitroom/frontend/components/launches/tags.component';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
+import { firstCommentWarning } from '@gitroom/helpers/utils/feature.errors';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
@@ -671,6 +672,49 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
               'warning'
             );
             focus(item.id, 'preview');
+            setLoading(false);
+            return;
+          }
+        }
+
+        // warned, never blocked: one thread often goes to several channels
+        const { never, untested } = firstCommentWarning(
+          addEditSets
+            ? []
+            : notDrafts.filter(
+                (p: any) =>
+                  // already out: only its details are saved
+                  !(
+                    saveTypeOf(p.id) === 'update' &&
+                    published.some((e) => e.integration === p.id)
+                  )
+              )
+        );
+
+        if (never.length || untested.length) {
+          const goOn = await deleteDialog(
+            [
+              never.length
+                ? `${t(
+                    'vgh_first_comment_never',
+                    'The first comment or thread will not be sent on:'
+                  )} ${never.join(', ')}.`
+                : '',
+              untested.length
+                ? `${t(
+                    'vgh_first_comment_untested',
+                    'It has not been tested, and may not be sent, on:'
+                  )} ${untested.join(', ')}.`
+                : '',
+              t('vgh_first_comment_rest', 'The post itself is sent as usual.'),
+            ]
+              .filter(Boolean)
+              .join(' '),
+            t('vgh_first_comment_go_on', 'Continue'),
+            t('vgh_first_comment_title', 'First comment will not go everywhere'),
+            t('vgh_first_comment_back', 'Go back')
+          );
+          if (!goOn) {
             setLoading(false);
             return;
           }

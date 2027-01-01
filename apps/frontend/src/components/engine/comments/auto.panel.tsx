@@ -4,18 +4,24 @@ import { FC, useState } from 'react';
 import useSWR from 'swr';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useJsonRequest } from '@gitroom/frontend/components/engine/comments/use.comments';
+import {
+  ChannelTag,
+  usePlatformMessage,
+} from '@gitroom/frontend/components/engine/comments/channel.tag';
 
 interface AutoStatus {
   serverEnabled: boolean;
   channels: {
     id: string;
     name: string;
+    providerIdentifier: string;
     autoEnabled: boolean;
     hitMode: boolean;
     stoppedReason: string | null;
   }[];
   log: {
     id: string;
+    integrationId: string;
     mode: string;
     kind: string;
     status: string;
@@ -29,12 +35,14 @@ export const AutoPanel: FC = () => {
   const t = useT();
   const request = useJsonRequest();
   const [message, setMessage] = useState('');
+  const platformMessage = usePlatformMessage();
   const { data, mutate } = useSWR<AutoStatus>('/comments/auto', request, {
     revalidateOnFocus: false,
   });
   if (!data) {
     return null;
   }
+  const channelOf = (id: string) => data.channels.find((c) => c.id === id);
   const post = async (path: string, body: object) => {
     setMessage('');
     try {
@@ -60,7 +68,9 @@ export const AutoPanel: FC = () => {
         </div>
         {data.channels.map((c) => (
           <div key={c.id} className="flex flex-wrap gap-[12px] items-center">
-            <span className="min-w-[160px]">{c.name}</span>
+            <span className="min-w-[160px]">
+              <ChannelTag channel={c} />
+            </span>
             <label className="flex gap-[6px]">
               <input
                 type="checkbox"
@@ -84,7 +94,8 @@ export const AutoPanel: FC = () => {
             </label>
             {c.stoppedReason && (
               <span className="text-red-400">
-                {t('comments_auto_stopped', 'Stopped')}: {c.stoppedReason}
+                {t('comments_auto_stopped', 'Stopped')}:{' '}
+                {platformMessage(c.providerIdentifier, c.stoppedReason)}
               </span>
             )}
           </div>
@@ -100,9 +111,20 @@ export const AutoPanel: FC = () => {
         {!!message && <div className="text-red-400">{message}</div>}
         {data.log.map((l) => (
           <div key={l.id} className="text-[12px] text-textItemBlur break-words">
+            {!!channelOf(l.integrationId) && (
+              <>
+                <ChannelTag channel={channelOf(l.integrationId)!} />
+                {' · '}
+              </>
+            )}
             {new Date(l.createdAt).toLocaleString()} · {l.mode} · {l.kind} · {l.status}
             {l.text ? ` · ${l.text}` : ''}
-            {l.error ? ` · ${l.error}` : ''}
+            {l.error
+              ? ` · ${platformMessage(
+                  channelOf(l.integrationId)?.providerIdentifier || '',
+                  l.error
+                )}`
+              : ''}
           </div>
         ))}
       </div>

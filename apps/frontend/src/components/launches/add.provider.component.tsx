@@ -26,10 +26,12 @@ import clsx from 'clsx';
 import copy from 'copy-to-clipboard';
 import { capitalize } from 'lodash';
 import {
-  EarlyAccessBadges,
-  isLockedTile,
-  useOpenEarlyAccess,
-} from '@gitroom/frontend/components/launches/early-access.dialog';
+  connectableTiles,
+  MASTODON_DEFAULT_SERVER,
+  mastodonTarget,
+  mergeMastodonTiles,
+  orderPlatforms,
+} from '@gitroom/helpers/utils/platform.status';
 import {
   browserStore,
   clearEarlyIntent,
@@ -41,7 +43,8 @@ const resolver = classValidatorResolver(ApiKeyDto);
 
 // The platforms the current organization may connect: /integrations leaves out
 // HIDDEN_PROVIDERS, /integrations/preview adds back the hidden ones this
-// organization may still connect (PREVIEW_PROVIDERS). Every "connect a channel"
+// organization may still connect (testers and staff); the others it returns are
+// dropped. Every "connect a channel"
 // surface (add-channel dialog, onboarding) loads its list through here so a
 // hidden platform never shows up anywhere.
 export const loadConnectableProviders = async (
@@ -51,7 +54,9 @@ export const loadConnectableProviders = async (
   const preview = await (await fetch('/integrations/preview')).json();
   data.social = [
     ...(data.social || []),
-    ...(preview?.social || []).map((p: any) => ({ ...p, preview: true })),
+    ...connectableTiles<any>(
+      (preview?.social || []).map((p: any) => ({ ...p, preview: true }))
+    ),
   ];
   return data as {
     social: any[];
@@ -167,10 +172,12 @@ export const AddProviderButton: FC<{
 
 export const UrlModal: FC<{
   gotoUrl(url: string): void;
+  defaultValue?: string;
 }> = (props) => {
-  const { gotoUrl } = props;
+  const { gotoUrl, defaultValue } = props;
   const methods = useForm({
     mode: 'onChange',
+    defaultValues: { url: defaultValue || '' },
   });
 
   const t = useT();
@@ -512,15 +519,9 @@ export const AddProviderComponent: FC<{
     isExternal: boolean;
     isWeb3: boolean;
     isChromeExtension?: boolean;
-    // a hidden platform this workspace may connect (PREVIEW_PROVIDERS)
+    // a platform not open to everyone that this workspace may connect
     preview?: boolean;
-    // early access tiers (see early-access.dialog.tsx)
     testerAccess?: boolean;
-    comingSoon?: boolean;
-    // a staff-only platform this workspace may connect (STAFF_PROVIDERS)
-    staff?: boolean;
-    waiting?: number;
-    myRequest?: string;
     extensionCookies?: Array<{
       name: string;
       domain: string;
@@ -552,11 +553,13 @@ export const AddProviderComponent: FC<{
   const router = useRouter();
   const fetch = useFetch();
   const modal = useModals();
-  const [requested, setRequested] = useState<string[]>([]);
-  const openEarlyAccess = useOpenEarlyAccess(
-    useCallback((provider: string) => setRequested((r) => [...r, provider]), [])
-  );
   const t = useT();
+  // most popular first, and one Mastodon tile
+  const tiles = useMemo(() => {
+    const ordered = orderPlatforms(social);
+    // an invite link cannot ask for the server: it stays the default one
+    return props.invite ? ordered : mergeMastodonTiles(ordered);
+  }, [social, props.invite]);
   // The platform a "Join the waitlist" link pointed at, when it can already be
   // connected: the tile is outlined and focused, the user still clicks it.
   const [highlight, setHighlight] = useState('');
@@ -565,10 +568,13 @@ export const AddProviderComponent: FC<{
       return;
     }
     const action = decideEarlyIntent(takeEarlyIntent(browserStore()), social);
-    if (action.kind === 'request' || action.kind === 'status') {
-      openEarly(action.item);
-    } else if (action.kind === 'connect') {
-      setHighlight(action.item.identifier);
+    if (action.kind === 'connect') {
+      // a merged-away Mastodon tile lives on as 'mastodon'
+      setHighlight(
+        tiles.some((p) => p.identifier === action.item.identifier)
+          ? action.item.identifier
+          : 'mastodon'
+      );
       toaster.show(
         t(
           'vgh_early_connect_now',
@@ -603,7 +609,8 @@ export const AddProviderComponent: FC<{
           type: 'text' | 'password';
           hint?: string;
           optional?: boolean;
-        }>
+        }>,
+        askServer?: boolean
       ) =>
       async () => {
         const onboardingParam = onboarding ? 'onboarding=true' : '';
@@ -646,7 +653,10 @@ export const AddProviderComponent: FC<{
           });
           return;
         };
-        const gotoIntegration = async (externalUrl?: string) => {
+        const gotoIntegration = async (
+          externalUrl?: string,
+          provider = identifier
+        ) => {
           // Mobile WebView: reuse the existing `externalUrl` param to
           // carry the `postiz://` deep link so the backend redirects
           // back to the iOS/Android app after OAuth completes, instead
@@ -661,7 +671,7 @@ export const AddProviderComponent: FC<{
             .filter(Boolean)
             .join('&');
           const response = await fetch(
-            `/integrations/social/${identifier}${params ? `?${params}` : ''}`
+            `/integrations/social/${provider}${params ? `?${params}` : ''}`
           );
           if (response.status === 402) {
             return;
@@ -812,7 +822,7 @@ export const AddProviderComponent: FC<{
           }
           return;
         }
-        if (isExternal) {
+        if (isExternal || askServer) {
           modal.openModal({
             title: 'URL',
             withCloseButton: true,
@@ -820,7 +830,17 @@ export const AddProviderComponent: FC<{
             classNames: {
               modal: 'bg-transparent text-textColor',
             },
-            children: <UrlModal gotoUrl={gotoIntegration} />,
+            children: askServer ? (
+              <UrlModal
+                defaultValue={MASTODON_DEFAULT_SERVER}
+                gotoUrl={(value: string) => {
+                  const target = mastodonTarget(value);
+                  gotoIntegration(target.url, target.identifier);
+                }}
+              />
+            ) : (
+              <UrlModal gotoUrl={gotoIntegration} />
+            ),
           });
           return;
         }
@@ -852,36 +872,6 @@ export const AddProviderComponent: FC<{
     [onboarding, extension]
   );
 
-  // After a waitlist / tester request, offer a few platforms that can be
-  // connected right now; picking one runs the same connect flow as its tile.
-  const openEarly = (item: (typeof social)[number]) => {
-    const live = social.filter(
-      (p) =>
-        !p.preview &&
-        !isLockedTile(p) &&
-        (!p.isChromeExtension || extension.configured)
-    );
-    openEarlyAccess(item, {
-      suggest: live.slice(0, 4).map((p) => ({
-        identifier: p.identifier,
-        name: p.name,
-      })),
-      onConnect: (identifier: string) => {
-        const p = live.find((l) => l.identifier === identifier);
-        if (p) {
-          getSocialLink(
-            false,
-            p.identifier,
-            p.isExternal,
-            p.isWeb3,
-            p.isChromeExtension,
-            p.customFields
-          )();
-        }
-      },
-    });
-  };
-
   return (
     <div className="w-full flex flex-col gap-[20px] rounded-[4px] relative]">
       <div className="flex flex-col">
@@ -893,17 +883,12 @@ export const AddProviderComponent: FC<{
             isMobile ? {} : onboarding ? 'grid-cols-9' : 'grid-cols-5'
           )}
         >
-          {social
+          {tiles
             .filter((item) => {
               // Extension-based channels need the ViralGenHub browser
               // extension; until one is published (EXTENSION_ID unset) the
               // tile would only lead to an install prompt that cannot work.
-              // Locked (coming-soon / early-access) tiles stay.
-              if (
-                item.isChromeExtension &&
-                !extension.configured &&
-                !isLockedTile(item)
-              ) {
+              if (item.isChromeExtension && !extension.configured) {
                 return false;
               }
 
@@ -912,7 +897,6 @@ export const AddProviderComponent: FC<{
               }
 
               return (
-                !isLockedTile(item) &&
                 !item.isExternal &&
                 !item.isWeb3 &&
                 !item.isChromeExtension &&
@@ -920,16 +904,15 @@ export const AddProviderComponent: FC<{
               );
             })
             .map((item) => {
-              const open = isLockedTile(item)
-                ? () => openEarly(item)
-                : getSocialLink(
-                    props.invite,
-                    item.identifier,
-                    item.isExternal,
-                    item.isWeb3,
-                    item.isChromeExtension,
-                    item.customFields
-                  );
+              const open = getSocialLink(
+                props.invite,
+                item.identifier,
+                item.isExternal,
+                item.isWeb3,
+                item.isChromeExtension,
+                item.customFields,
+                'askServer' in item && !!item.askServer
+              );
               return (
                 <div
                   key={item.identifier}
@@ -954,7 +937,6 @@ export const AddProviderComponent: FC<{
                       ? 'flex-row h-[72px] p-[16px]'
                       : 'flex-col p-[10px] h-[100px] justify-center mobile:text-[13px] mobile:leading-[1.2]',
                     'w-full text-[14px] rounded-[8px] bg-newTableHeader text-textColor relative items-center flex gap-[10px] cursor-pointer',
-                    isLockedTile(item) && 'opacity-60',
                     // global.scss removes every outline, so focus and the highlight use a ring
                     'focus-visible:ring-2 focus-visible:ring-btnPrimary',
                     highlight === item.identifier && 'ring-2 ring-btnPrimary'
@@ -979,17 +961,7 @@ export const AddProviderComponent: FC<{
                     )}
                   >
                     {item.name}
-                    {isLockedTile(item) && (
-                      <EarlyAccessBadges
-                        item={item}
-                        isMobile={isMobile}
-                        requested={
-                          !!item.myRequest ||
-                          requested.includes(item.identifier)
-                        }
-                      />
-                    )}
-                    {!!item.preview && !isLockedTile(item) && (
+                    {!!item.preview && (
                       <div
                         className={clsx(
                           isMobile
@@ -999,13 +971,11 @@ export const AddProviderComponent: FC<{
                         )}
                         data-tooltip-id="tooltip"
                         data-tooltip-content={t(
-                          'preview_platform_tooltip',
-                          'Only workspaces in the preview can connect this platform while it is being tested'
+                          'vgh_testing_tooltip',
+                          'Being tested in your workspace'
                         )}
                       >
-                        {item.staff
-                          ? t('vgh_staff', 'Staff')
-                          : t('preview', 'Preview')}
+                        {t('vgh_testing', 'Testing')}
                       </div>
                     )}
                     {!!item.toolTip && !isMobile && (

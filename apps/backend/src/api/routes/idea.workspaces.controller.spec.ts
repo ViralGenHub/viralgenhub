@@ -175,6 +175,10 @@ const makeWorld = () => {
     findIntegrations: async (org: string) =>
       integrations.filter((i) => i.organizationId === org),
     postsWithTag: async (): Promise<any> => [],
+    postsInGroups: async (orgs: string[], groups: string[]) =>
+      posts.filter(
+        (p) => orgs.includes(p.organizationId) && groups.includes(p.group)
+      ),
     hasPostsInGroup: async (): Promise<any> => null,
     postGroup: async (org: string, id: string): Promise<any> =>
       posts.find((p) => p.id === id && p.organizationId === org) || null,

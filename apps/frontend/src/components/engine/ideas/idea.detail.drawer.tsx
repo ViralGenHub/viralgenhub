@@ -3,7 +3,10 @@
 import React, { FC, useCallback, useState } from 'react';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
+  canApprove,
   DROP_REASONS,
+  hasDraft,
+  isWordsOnly,
   FACTOR_LABELS,
   balanceText,
   IdeaItem,
@@ -184,12 +187,13 @@ const SoundPanel: FC<{ idea: IdeaItem }> = ({ idea }) => {
 export const IdeaDetail: FC<{
   idea: IdeaItem;
   onApprove?: (idea: IdeaItem) => void;
+  onOpenDraft?: (idea: IdeaItem) => void;
   onDrop?: (idea: IdeaItem, reason: string) => void;
   // the Triage pane draws its own action bar (with key hints)
   hideActions?: boolean;
   sendTargets?: IdeaWorkspace[];
   onSend?: (idea: IdeaItem, target: IdeaWorkspace) => void;
-}> = ({ idea, onApprove, onDrop, hideActions, sendTargets, onSend }) => {
+}> = ({ idea, onApprove, onOpenDraft, onDrop, hideActions, sendTargets, onSend }) => {
   const t = useT();
   const factors = Object.entries(idea.factors || {});
   const canAct =
@@ -198,6 +202,11 @@ export const IdeaDetail: FC<{
   return (
     <div className="flex flex-col gap-[16px] text-[14px]">
       <IdeaWorkspaceLines idea={idea} />
+      {isWordsOnly(idea) && (
+        <div className="text-red-400">
+          {t('ideas_words_only', 'Words only, needs a picture or video')}
+        </div>
+      )}
       <OriginalPlayer idea={idea} />
       <AnalysisPanel idea={idea} />
       <SoundPanel idea={idea} />
@@ -301,7 +310,16 @@ export const IdeaDetail: FC<{
 
       {canAct && (
         <div className="flex flex-wrap gap-[8px] pt-[4px]">
-          {!!onApprove && (
+          {!!onOpenDraft && hasDraft(idea) && (
+            <button
+              type="button"
+              onClick={() => onOpenDraft(idea)}
+              className="h-[36px] px-[16px] rounded-[8px] bg-btnPrimary text-white font-[600]"
+            >
+              {t('ideas_open_draft', 'Open draft')}
+            </button>
+          )}
+          {!!onApprove && canApprove(idea) && (
             <button
               type="button"
               onClick={() => onApprove(idea)}

@@ -412,7 +412,9 @@ export class IntegrationsController {
   @Post('/function')
   async functionIntegration(
     @GetOrgFromRequest() org: Organization,
-    @Body() body: IntegrationFunctionDto
+    @Body() body: IntegrationFunctionDto,
+    // set by the retry below, never by a request
+    refreshed = false
   ): Promise<any> {
     const getIntegration = await this._integrationService.getIntegrationById(
       org.id,
@@ -463,7 +465,8 @@ export class IntegrationsController {
           return false;
         }
 
-        if (err instanceof RefreshToken) {
+        // still refused with a new token: asking again would never end
+        if (err instanceof RefreshToken && !refreshed) {
           const data = await this._refreshIntegrationService.refresh(
             getIntegration
           );
@@ -478,7 +481,7 @@ export class IntegrationsController {
             if (integrationProvider.refreshWait) {
               await timer(10000);
             }
-            return this.functionIntegration(org, body);
+            return this.functionIntegration(org, body, true);
           }
 
           return false;

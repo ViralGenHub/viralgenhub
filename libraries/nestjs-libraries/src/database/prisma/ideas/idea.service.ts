@@ -103,6 +103,12 @@ export const purgedIdeaData = (
   };
 };
 
+// Post.image is a JSON list kept as text
+const postHasMedia = (post: { image: string | null }) => {
+  const img = (post.image || '').trim();
+  return !!img && img !== '[]' && img !== 'null';
+};
+
 export type IdeaUpsertResult = {
   id: string | null;
   externalId: string;
@@ -137,11 +143,35 @@ export class IdeaService {
       cursor: q.cursor,
       limit,
     };
-    return this.page(
+    const res = await this.page(
       (f) => this._ideaRepository.list(orgId, f),
       filter,
       q.platform
     );
+    // the board only, like the status sync above
+    return sync
+      ? { ...res, ideas: await this.withDraftMedia([orgId], res.ideas) }
+      : res;
+  }
+
+  // marks an approved idea whose draft is still words only
+  async withDraftMedia<T extends IdeaRow>(
+    orgIds: string[],
+    ideas: T[]
+  ): Promise<(T & { draftNeedsMedia?: boolean })[]> {
+    const groups = ideas
+      .filter((i) => i.status === 'APPROVED' && i.draftGroup)
+      .map((i) => i.draftGroup!);
+    if (!groups.length) {
+      return ideas;
+    }
+    const posts = await this._ideaRepository.postsInGroups(orgIds, groups);
+    return ideas.map((idea) => {
+      const drafts = posts.filter((p) => p.group === idea.draftGroup);
+      return idea.status === 'APPROVED' && drafts.length
+        ? { ...idea, draftNeedsMedia: !drafts.some(postHasMedia) }
+        : idea;
+    });
   }
 
   // one page of whatever `read` returns, with the platform filter applied
@@ -375,10 +405,7 @@ export class IdeaService {
         });
         return;
       }
-      const hasMedia = posts.some((p) => {
-        const img = (p.image || '').trim();
-        return !!img && img !== '[]' && img !== 'null';
-      });
+      const hasMedia = posts.some(postHasMedia);
       if (idea.status === 'APPROVED' && hasMedia) {
         await this._ideaRepository.update(orgId, idea.id, {
           status: 'MADE',

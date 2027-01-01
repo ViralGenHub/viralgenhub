@@ -6,7 +6,10 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
-import { SocialAbstract } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import {
+  BadBody,
+  SocialAbstract,
+} from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { Integration } from '@prisma/client';
 import { TwitchDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/twitch.dto';
 import { timer } from '@gitroom/helpers/utils/timer';
@@ -167,7 +170,7 @@ export class TwitchProvider extends SocialAbstract implements SocialProvider {
     accessToken: string,
     message: string,
     replyToMessageId?: string
-  ): Promise<{ messageId: string; isSent: boolean }> {
+  ): Promise<{ messageId: string }> {
     const body: Record<string, string> = {
       broadcaster_id: broadcasterId,
       sender_id: broadcasterId,
@@ -193,9 +196,23 @@ export class TwitchProvider extends SocialAbstract implements SocialProvider {
 
     const data = await response.json();
 
+    const sent = data.data?.[0];
+    // Twitch answers 200 for a message it drops (AutoMod, rate limit, a ban)
+    if (!sent?.is_sent) {
+      const reason =
+        sent?.drop_reason?.message ||
+        sent?.drop_reason?.code ||
+        'no reason given';
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify(data),
+        JSON.stringify(body),
+        `Twitch did not send the message: ${reason}`
+      );
+    }
+
     return {
-      messageId: data.data?.[0]?.message_id || makeId(10),
-      isSent: data.data?.[0]?.is_sent ?? false,
+      messageId: sent.message_id || makeId(10),
     };
   }
 
@@ -236,7 +253,7 @@ export class TwitchProvider extends SocialAbstract implements SocialProvider {
         id: firstPost.id,
         postId: result.messageId,
         releaseURL: `https://twitch.tv/${integration.profile || integration.providerIdentifier}`,
-        status: result.isSent ? 'posted' : 'error',
+        status: 'posted',
       },
     ];
   }
@@ -285,7 +302,7 @@ export class TwitchProvider extends SocialAbstract implements SocialProvider {
         id: commentPost.id,
         postId: result.messageId,
         releaseURL: `https://twitch.tv/${integration.profile || integration.providerIdentifier}`,
-        status: result.isSent ? 'posted' : 'error',
+        status: 'posted',
       },
     ];
   }

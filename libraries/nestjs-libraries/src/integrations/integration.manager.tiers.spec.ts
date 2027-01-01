@@ -175,3 +175,27 @@ describe('IntegrationManager tiers', () => {
     expect(manager.isPublicFunction('tiktok', 'authenticate')).toBe(false);
   });
 });
+
+describe('IntegrationManager first comments', () => {
+  const manager = new IntegrationManager();
+  afterEach(() => {
+    delete process.env.FIRST_COMMENT_PROVIDERS;
+  });
+
+  it('offers them only on the proven channels by default', () => {
+    for (const id of ['facebook', 'instagram', 'instagram-standalone', 'threads', 'x', 'bluesky']) {
+      expect([id, manager.supportsFirstComment(id)]).toEqual([id, true]);
+    }
+    // youtube, mastodon and discord have code but no proof; the rest have none
+    for (const id of ['youtube', 'mastodon', 'discord', 'tiktok', 'tumblr', 'hashnode', 'nope']) {
+      expect([id, manager.supportsFirstComment(id)]).toEqual([id, false]);
+    }
+  });
+
+  it('can be widened by the env list, never to a provider without comment()', () => {
+    process.env.FIRST_COMMENT_PROVIDERS = 'mastodon, tiktok';
+    expect(manager.supportsFirstComment('mastodon')).toBe(true);
+    expect(manager.supportsFirstComment('facebook')).toBe(false);
+    expect(manager.supportsFirstComment('tiktok')).toBe(false);
+  });
+});

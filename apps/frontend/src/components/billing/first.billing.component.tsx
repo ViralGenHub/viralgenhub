@@ -361,7 +361,7 @@ export const useBillingFeatures = (tier: string) => {
     if (!previous) {
       list.push({
         key: 'billing_all_platforms_except_x',
-        defaultValue: 'Every live platform, TikTok included, plus early access to preview platforms (X (Twitter) is on paid plans)',
+        defaultValue: 'Every platform in Add Channel, TikTok included (X (Twitter) is on paid plans)',
       });
       list.push({
         key: 'vgh_feature_tiktok_composer',
@@ -390,7 +390,7 @@ export const useBillingFeatures = (tier: string) => {
       list.push({
         key: 'vgh_feature_plugs',
         defaultValue:
-          'Plugs automations (Bluesky, X (Twitter), Threads, LinkedIn Pages)',
+          'Plugs automations (Bluesky; X (Twitter) on paid plans)',
       });
       list.push({
         key: 'vgh_feature_shortlinks',

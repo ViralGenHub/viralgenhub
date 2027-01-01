@@ -20,6 +20,11 @@ import {
   IdeaFeedbackDto,
   UpdateIdeaDto,
 } from '@gitroom/nestjs-libraries/dtos/ideas/idea.dto';
+import { PermissionsService } from '@gitroom/backend/services/auth/permissions/permissions.service';
+import {
+  AuthorizationActions,
+  Sections,
+} from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 
 // Internal routes for the Ideas board. The org always comes from the session,
 // never from the body or the query. Hiding the menu item is not the control:
@@ -29,7 +34,8 @@ import {
 export class IdeasController {
   constructor(
     private _ideaService: IdeaService,
-    private _engineFeatures: EngineFeatures
+    private _engineFeatures: EngineFeatures,
+    private _permissions: PermissionsService
   ) {}
 
   private gate(org: Organization, user: User) {
@@ -77,6 +83,22 @@ export class IdeasController {
     @Body() body: ApproveIdeaDto
   ) {
     this.gate(org, user);
+    // drafts are posts: they need room in the monthly allowance, as on
+    // /idea-workspaces. Not a 402, so the board can say why in words
+    const create: [AuthorizationActions, Sections] = [
+      AuthorizationActions.Create,
+      Sections.POSTS_PER_MONTH,
+    ];
+    const ability = await this._permissions.check(
+      org.id,
+      org.createdAt,
+      // @ts-ignore - the session's own membership comes with the organization
+      org.users[0].role,
+      [create]
+    );
+    if (!ability.can(...create)) {
+      throw new ForbiddenException({ code: 'plan_post_limit' });
+    }
     return this._ideaService.approve(org.id, user, id, body);
   }
 

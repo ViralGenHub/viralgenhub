@@ -141,10 +141,6 @@ export const OnboardingModal: FC<OnboardingModalProps> = ({ onClose }) => {
   );
 };
 
-// Platforms shown first on the "which platform first?" screen, in this order;
-// the rest keep the order the add-channel dialog uses.
-const firstRunOrder = ['tiktok'];
-
 const OnboardingStep1: FC<{ onNext: () => void; onSkip: () => void }> = ({
   onNext,
   onSkip,
@@ -155,15 +151,7 @@ const OnboardingStep1: FC<{ onNext: () => void; onSkip: () => void }> = ({
   // Same list and same filtering as the add-channel dialog (hidden providers
   // never appear, preview ones do for allowed organizations).
   const getIntegrations = useCallback(async () => {
-    const data = await loadConnectableProviders(fetch);
-    const rank = (identifier: string) => {
-      const index = firstRunOrder.indexOf(identifier);
-      return index === -1 ? firstRunOrder.length : index;
-    };
-    return {
-      ...data,
-      social: orderBy(data.social, [(p) => rank(p.identifier)], ['asc']),
-    };
+    return loadConnectableProviders(fetch);
   }, []);
 
   const load = useCallback(async (path: string) => {

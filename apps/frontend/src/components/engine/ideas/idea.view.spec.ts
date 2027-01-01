@@ -1,4 +1,7 @@
 import {
+  canApprove,
+  hasDraft,
+  isWordsOnly,
   expiryView,
   groupByStatus,
   IdeaItem,
@@ -246,5 +249,24 @@ describe('ideas of another workspace', () => {
     });
     expect(isCopy(copy)).toBe(true);
     expect(ideaMarkdown(copy)).toBe('# T\n');
+  });
+});
+
+describe('draft buttons and label', () => {
+  const idea = (status: string, draftGroup: string | null, needs?: boolean) =>
+    ({ status, draftGroup, draftNeedsMedia: needs } as any);
+
+  it('offers approval only while there is no draft', () => {
+    expect(canApprove(idea('NEW', null))).toBe(true);
+    expect(canApprove(idea('APPROVED', null))).toBe(true);
+    expect(canApprove(idea('APPROVED', 'g'))).toBe(false);
+    expect(canApprove(idea('MADE', 'g'))).toBe(false);
+    expect(hasDraft(idea('APPROVED', 'g'))).toBe(true);
+  });
+
+  it('says words only when the draft has no media', () => {
+    expect(isWordsOnly(idea('APPROVED', 'g', true))).toBe(true);
+    expect(isWordsOnly(idea('APPROVED', 'g', false))).toBe(false);
+    expect(isWordsOnly(idea('NEW', null, true))).toBe(false);
   });
 });

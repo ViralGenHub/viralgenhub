@@ -252,3 +252,49 @@ describe('PostsService.checkPlanPostsLimits, republish and plugs', () => {
     });
   });
 });
+
+describe('PostsService.validatePosts, second items', () => {
+  const check = async (comment?: () => void) => {
+    const service = new PostsService(
+      {} as any,
+      {
+        getSocialIntegration: () => ({
+          comment,
+          checkValidity: async () => true,
+          maxLength: () => 100,
+        }),
+        supportsFirstComment: () => false,
+      } as any,
+      {
+        getIntegrationById: async () => ({
+          id: 'c',
+          name: 'n',
+          providerIdentifier: 'p',
+        }),
+      } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any
+    );
+    const [result] = await service.validatePosts('org', [
+      {
+        integration: { id: 'c' },
+        value: [{ content: 'a' }, { content: 'b' }],
+      },
+    ]);
+    return result;
+  };
+
+  it('says which channels cannot send one at all', async () => {
+    expect(await check()).toMatchObject({
+      firstCommentUnsupported: true,
+      firstCommentImpossible: true,
+    });
+    expect(await check(() => undefined)).toMatchObject({
+      firstCommentImpossible: false,
+    });
+  });
+});

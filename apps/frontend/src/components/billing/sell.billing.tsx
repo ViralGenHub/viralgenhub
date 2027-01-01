@@ -102,7 +102,7 @@ const useComparison = (): Group[] => {
           key: 'plugs',
           label: t(
             'vgh_cmp_plugs',
-            'Plugs automations (Bluesky, X (Twitter), Threads, LinkedIn Pages)'
+            'Plugs automations (Bluesky; X (Twitter) on paid plans)'
           ),
           cells: all,
         },
@@ -354,7 +354,7 @@ export const SellFaq: FC = () => {
       title: t('vgh_faq_platforms', 'Which platforms can I post to?'),
       description: t(
         'vgh_faq_platforms_a',
-        'Every platform marked live on viralgenhub.com. Some are awaiting the platform\'s approval, some are in preview and others are coming soon; the site always shows the current list and its counts.'
+        'Every platform you see under Add Channel.'
       ),
     },
     {

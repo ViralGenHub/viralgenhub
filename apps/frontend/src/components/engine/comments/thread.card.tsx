@@ -8,6 +8,10 @@ import {
   InboxThread,
   useJsonRequest,
 } from '@gitroom/frontend/components/engine/comments/use.comments';
+import {
+  ChannelTag,
+  usePlatformMessage,
+} from '@gitroom/frontend/components/engine/comments/channel.tag';
 
 const button =
   'h-[32px] px-[12px] rounded-[8px] border border-newTableBorder text-[13px] disabled:opacity-50';
@@ -21,8 +25,11 @@ export const ThreadCard: FC<{ thread: InboxThread; refresh: () => void }> = ({
   return (
     <div className="flex flex-col gap-[8px] rounded-[12px] border border-newTableBorder p-[16px]">
       <div className="flex justify-between gap-[8px] text-[12px] text-textItemBlur">
-        <span className="truncate">
-          {thread.channel.name} · {thread.post?.content}
+        <span className="flex items-center gap-[6px] min-w-0">
+          <span className="shrink-0">
+            <ChannelTag channel={thread.channel} />
+          </span>
+          <span className="truncate">· {thread.post?.content}</span>
         </span>
         {thread.post?.releaseURL && (
           <a href={thread.post.releaseURL} target="_blank" rel="noreferrer">
@@ -34,6 +41,7 @@ export const ThreadCard: FC<{ thread: InboxThread; refresh: () => void }> = ({
         <CommentRow
           key={comment.id}
           comment={comment}
+          provider={thread.channel.providerIdentifier}
           canLike={thread.channel.providerIdentifier === 'facebook'}
           refresh={refresh}
         />
@@ -44,9 +52,10 @@ export const ThreadCard: FC<{ thread: InboxThread; refresh: () => void }> = ({
 
 const CommentRow: FC<{
   comment: InboxComment;
+  provider: string;
   canLike: boolean;
   refresh: () => void;
-}> = ({ comment, canLike, refresh }) => {
+}> = ({ comment, provider, canLike, refresh }) => {
   const t = useT();
   const request = useJsonRequest();
   const canSuggest = !!useUser()?.engineUi?.suggestions;
@@ -54,6 +63,7 @@ const CommentRow: FC<{
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const platformMessage = usePlatformMessage();
 
   const reasonText = (reason: string, readyAt?: string) =>
     ({
@@ -85,7 +95,7 @@ const CommentRow: FC<{
     try {
       await action();
     } catch (e) {
-      setMessage((e as Error).message);
+      setMessage(platformMessage(provider, (e as Error).message));
     }
     setBusy(false);
   };

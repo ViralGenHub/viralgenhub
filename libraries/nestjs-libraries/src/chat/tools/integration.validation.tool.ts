@@ -7,6 +7,10 @@ import {
   socialIntegrationList,
 } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import { getValidationSchemas } from '@gitroom/nestjs-libraries/chat/validation.schemas.helper';
+import {
+  PLATFORM_CODE,
+  platformError,
+} from '@gitroom/helpers/utils/feature.errors';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 
 @Injectable()
@@ -90,7 +94,12 @@ export class IntegrationValidationTool implements AgentToolInterface {
 
         if (!integration) {
           return {
-            output: { rules: '', maxLength: 0, settings: {}, tools: [] },
+            output: {
+              rules: `${PLATFORM_CODE}: ${platformError(inputData.platform)}`,
+              maxLength: 0,
+              settings: {},
+              tools: [],
+            },
           };
         }
 

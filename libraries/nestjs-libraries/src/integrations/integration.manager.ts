@@ -82,6 +82,20 @@ export const socialIntegrationList: Array<SocialAbstract & SocialProvider> = [
   new MastodonCustomProvider(),
 ];
 
+// Channels whose first comment (the second item of a post's `value`) has been
+// seen published on the live app (31 Dec 2026). Other providers may have code
+// for it, but nobody has proved it yet, and some have none at all: the posting
+// workflow then publishes the post alone and drops the rest without a word.
+// Keep in sync with FIRST_COMMENT in the site's build_site.py (/what-works).
+const PROVEN_FIRST_COMMENT = [
+  'facebook',
+  'instagram',
+  'instagram-standalone',
+  'threads',
+  'x',
+  'bluesky',
+];
+
 @Injectable()
 export class IntegrationManager {
   // Both are env-driven so cloud and self-hosted instances can differ:
@@ -111,6 +125,21 @@ export class IntegrationManager {
       .map((p) => p.trim())
       .filter(Boolean);
     return list.includes(identifier);
+  }
+
+  // FIRST_COMMENT_PROVIDERS ("facebook,x") replaces the proven list above, so a
+  // newly proven provider can be opened without a new build. A provider with no
+  // comment() is never offered, whatever the list says.
+  supportsFirstComment(identifier: string) {
+    const listed =
+      process.env.FIRST_COMMENT_PROVIDERS === undefined ||
+      process.env.FIRST_COMMENT_PROVIDERS.trim() === ''
+        ? PROVEN_FIRST_COMMENT
+        : this.envList('FIRST_COMMENT_PROVIDERS');
+    return (
+      listed.includes(identifier) &&
+      typeof this.getSocialIntegration(identifier)?.comment === 'function'
+    );
   }
 
   private envList(name: string) {
