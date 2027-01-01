@@ -1,3 +1,4 @@
+import { channelLabel } from '@gitroom/nestjs-libraries/ai/google.data';
 import {
   agentGuardConfig,
   contentHash,
@@ -1713,16 +1714,18 @@ export class PostsService {
       },
     ]);
 
+    // the assistant reads these messages too
+    const channelName = channelLabel(validation.identifier, validation.name);
     if (validation.emptyContent) {
       throw new BadRequestException(
-        `${validation.name}: Your post should have at least one character or one image.`
+        `${channelName}: Your post should have at least one character or one image.`
       );
     }
 
     if (root.state !== 'DRAFT') {
       if (!validation.valid) {
         throw new BadRequestException(
-          `${validation.name}: ${
+          `${channelName}: ${
             validation.settingsError || 'Please fix your settings'
           }`
         );
@@ -1730,13 +1733,13 @@ export class PostsService {
 
       if (validation.errors !== true) {
         throw new BadRequestException(
-          `${validation.name}: ${validation.errors}`
+          `${channelName}: ${validation.errors}`
         );
       }
 
       if (validation.tooLong) {
         throw new BadRequestException(
-          `${validation.name}: The maximum characters is ${validation.maximumCharacters}`
+          `${channelName}: The maximum characters is ${validation.maximumCharacters}`
         );
       }
     }

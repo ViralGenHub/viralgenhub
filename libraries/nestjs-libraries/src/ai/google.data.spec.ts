@@ -1,4 +1,4 @@
-import { isGoogleData, toolOutputForAi } from './google.data';
+import { channelLabel, isGoogleData, toolOutputForAi } from './google.data';
 
 const list = (...channels: any[]) => toolOutputForAi('integrationList', { output: channels }).output;
 
@@ -40,9 +40,14 @@ describe('Google and YouTube data stays out of our AI provider', () => {
     expect(posts.map((p: any) => p.integrationName)).toEqual(['YouTube channel', 'Me']);
     expect(posts[0].content).toBe('mine');
     const { ideas } = toolOutputForAi('ideasList', {
-      output: { ideas: [{ id: '1', sourcePlatform: 'youtube' }, { id: '2', sourcePlatform: 'bluesky' }] },
+      output: { ideas: [{ id: '1', sourcePlatform: 'youtube' }, { id: '2', sourcePlatform: 'bluesky' }, { id: '3', sourcePlatform: 'workspace' }] },
     }).output;
     expect(ideas.map((i: any) => i.id)).toEqual(['2']);
+  });
+
+  it('names a YouTube channel only by its platform in error messages', () => {
+    expect(channelLabel('youtube', 'Secret')).toBe('YouTube channel');
+    expect(channelLabel('tiktok', 'Me')).toBe('Me');
   });
 
   it('leaves every other answer alone', () => {

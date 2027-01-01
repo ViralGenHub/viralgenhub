@@ -1,3 +1,4 @@
+import { channelLabel } from '@gitroom/nestjs-libraries/ai/google.data';
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
@@ -214,11 +215,13 @@ If validation fails, the result contains output.errors describing what to fix; t
         ]
       );
 
+      const channelName = channelLabel(validation.identifier, validation.name);
+
       if (validation.firstCommentUnsupported) {
         return {
           output: {
             errors: `${FIRST_COMMENT_CODE}: ${
-              validation.name
+              channelName
             }: ${firstCommentError(
               validation.identifier
             )} Send only the first item of postsAndComments for this channel.`,
@@ -229,7 +232,7 @@ If validation fails, the result contains output.errors describing what to fix; t
       if (validation.emptyContent) {
         return {
           output: {
-            errors: `${validation.name}: Your post should have at least one character or one image.`,
+            errors: `${channelName}: Your post should have at least one character or one image.`,
           },
         };
       }
@@ -238,7 +241,7 @@ If validation fails, the result contains output.errors describing what to fix; t
         if (!validation.valid) {
           return {
             output: {
-              errors: `${validation.name}: ${
+              errors: `${channelName}: ${
                 validation.settingsError || 'Please fix your settings'
               }, please fix it, and try integrationSchedulePostTool again.`,
             },
@@ -248,7 +251,7 @@ If validation fails, the result contains output.errors describing what to fix; t
         if (validation.errors !== true) {
           return {
             output: {
-              errors: `${validation.name}: ${validation.errors}, please fix it, and try integrationSchedulePostTool again.`,
+              errors: `${channelName}: ${validation.errors}, please fix it, and try integrationSchedulePostTool again.`,
             },
           };
         }
@@ -256,7 +259,7 @@ If validation fails, the result contains output.errors describing what to fix; t
         if (validation.tooLong) {
           return {
             output: {
-              errors: `${validation.name}: The maximum characters is ${validation.maximumCharacters}, please fix it, and try integrationSchedulePostTool again.`,
+              errors: `${channelName}: The maximum characters is ${validation.maximumCharacters}, please fix it, and try integrationSchedulePostTool again.`,
             },
           };
         }

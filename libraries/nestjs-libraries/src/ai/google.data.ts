@@ -14,6 +14,10 @@ const LABEL: Record<string, string> = {
 
 const label = (provider: string) => LABEL[provider.toLowerCase()];
 
+// The channel as named in a message an assistant may read.
+export const channelLabel = (provider: string, name: string): string =>
+  isGoogleData(provider) ? label(provider) : name;
+
 type Channel = {
   id: string;
   name: string;
@@ -66,7 +70,11 @@ export const toolOutputForAi = (tool: string, result: any): any => {
       ...result,
       output: {
         ...output,
-        ideas: output.ideas.filter((idea: any) => !isGoogleData(idea.sourcePlatform)),
+        // 'workspace' = copied from another workspace, which hides the real source
+        ideas: output.ideas.filter(
+          (idea: any) =>
+            !isGoogleData(idea.sourcePlatform) && idea.sourcePlatform !== 'workspace'
+        ),
       },
     };
   }
