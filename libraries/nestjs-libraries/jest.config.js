@@ -13,6 +13,8 @@ const root = path.resolve(__dirname, '../..');
 module.exports = {
   rootDir: root,
   testEnvironment: 'node',
+  // a fresh worker per spec file: a module one spec mocks must not break the next
+  workerIdleMemoryLimit: '1MB',
   // only the specs that run without a database or network
   testMatch: [
     '<rootDir>/libraries/nestjs-libraries/src/**/*.spec.ts',
