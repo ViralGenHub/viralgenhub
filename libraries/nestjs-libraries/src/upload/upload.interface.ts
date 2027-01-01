@@ -21,6 +21,8 @@ export interface IUploadProvider {
     ext: string
   ): Promise<UploadedStream>;
   removeFile(filePath: string): Promise<void>;
+  // true only for the exact public link of a file in this storage
+  isStoredUrl(url: string): boolean;
   // Size in bytes of a stored file (public URL, key or path); undefined when
   // the file is not there. Used to fill in sizes the upload did not record.
   sizeOf?(filePath: string): Promise<number | undefined>;
