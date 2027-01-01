@@ -11,7 +11,6 @@ import clsx from 'clsx';
 import { VariableContextComponent } from '@gitroom/react/helpers/variable.context';
 import { PHProvider } from '@gitroom/react/helpers/posthog';
 import UtmSaver from '@gitroom/helpers/utils/utm.saver';
-import { FacebookComponent } from '@gitroom/frontend/components/layout/facebook.component';
 import { GoogleTagManagerComponent } from '@gitroom/frontend/components/layout/gtm.component';
 import { cookies } from 'next/headers';
 import {
@@ -79,7 +78,6 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           mcpUrl={process.env.MCP_URL}
           // ViralGenHub: no third-party Dub tracking (Postiz billing ships it on).
           dub={false}
-          facebookPixel={process.env.NEXT_PUBLIC_FACEBOOK_PIXEL!}
           telegramBotName={process.env.TELEGRAM_BOT_NAME!}
           neynarClientId={process.env.NEYNAR_CLIENT_ID!}
           googleLogin={!!process.env.YOUTUBE_CLIENT_ID}
@@ -113,7 +111,6 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <SentryComponent>
             {/*<SetTimezone />*/}
             <HtmlComponent />
-            <FacebookComponent />
             <GoogleTagManagerComponent gtmId={process.env.NEXT_PUBLIC_GTM_ID} />
             <PHProvider
               phkey={process.env.NEXT_PUBLIC_POSTHOG_KEY}

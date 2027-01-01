@@ -35,6 +35,7 @@ import {
 } from '@copilotkit/runtime-client-gql';
 import { AddEditModal } from '@gitroom/frontend/components/new-launch/add.edit.modal';
 import dayjs from 'dayjs';
+import { isGoogleData } from '@gitroom/nestjs-libraries/ai/google.data';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { ExistingDataContextProvider } from '@gitroom/frontend/components/launches/helpers/use.existing.data';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
@@ -222,7 +223,7 @@ Use the following social media platforms: ${JSON.stringify(
         properties.map((p) => ({
           id: p.id,
           platform: p.identifier,
-          profilePicture: p.picture,
+          ...(isGoogleData(p.identifier) ? {} : { profilePicture: p.picture }),
           additionalSettings: p.additionalSettings,
         }))
       )}

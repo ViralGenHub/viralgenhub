@@ -8,6 +8,7 @@ import SafeImage from '@gitroom/react/helpers/safe.image';
 import { useCopilotAction, useCopilotReadable } from '@copilotkit/react-core';
 import { useStateCallback } from '@gitroom/react/helpers/use.state.callback';
 import { timer } from '@gitroom/helpers/utils/timer';
+import { isGoogleData } from '@gitroom/nestjs-libraries/ai/google.data';
 export const PickPlatforms: FC<{
   integrations: Integrations[];
   selectedIntegrations: Integrations[];
@@ -153,7 +154,14 @@ export const PickPlatforms: FC<{
     description: isMain
       ? 'All available platforms channels'
       : 'Possible platforms channels to edit',
-    value: JSON.stringify(integrations),
+    // this goes to the AI provider: names and pictures read from Google stay out
+    value: JSON.stringify(
+      integrations.map((p) =>
+        isGoogleData(p.identifier)
+          ? { id: p.id, identifier: p.identifier, type: p.type }
+          : p
+      )
+    ),
   });
   useCopilotAction(
     {

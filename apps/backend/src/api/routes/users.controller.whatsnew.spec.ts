@@ -17,9 +17,6 @@ jest.mock(
   '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service',
   () => ({ OrganizationService: class {} })
 );
-jest.mock('@gitroom/nestjs-libraries/track/track.service', () => ({
-  TrackService: class {},
-}));
 jest.mock(
   '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service',
   () => ({ SubscriptionService: class {} })
@@ -42,7 +39,6 @@ describe('UsersController.setWhatsNewSeen', () => {
       {} as any,
       {} as any,
       users,
-      {} as any,
       {} as any, { policyFor: async () => ({ reason: null as any, satisfied: true, blocked: false, forceSetup: false, graceDaysLeft: null as any, graceEndsAt: null as any }), nudgeFor: async () => ({ enabled: false, nudge: false }), revokeSession: async () => ({}) } as any
   );
     return { controller, users };

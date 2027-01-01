@@ -14,9 +14,7 @@ import {
   isPurchasableTier,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
-import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
-import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import {
   PaymentInvoice,
   PaymentPlatform,
@@ -66,7 +64,6 @@ export class StripeService extends PaymentProviderAbstract {
     private _subscriptionService: SubscriptionService,
     private _organizationService: OrganizationService,
     private _userService: UsersService,
-    private _trackService: TrackService
   ) {
     super();
   }
@@ -90,15 +87,12 @@ export class StripeService extends PaymentProviderAbstract {
     if (
       // eslint-disable-next-line @typescript-eslint/ban-ts-comment
       // @ts-ignore
-      event?.data?.object?.metadata?.service !== 'gitroom' &&
-      event.type !== 'invoice.payment_succeeded'
+      event?.data?.object?.metadata?.service !== 'gitroom'
     ) {
       return { ok: true };
     }
 
     switch (event.type) {
-      case 'invoice.payment_succeeded':
-        return this.paymentSucceeded(event);
       case 'customer.subscription.created':
         return this.createSubscription(event);
       case 'customer.subscription.updated':
@@ -672,7 +666,6 @@ body.period === 'MONTHLY'
   }
 
   private async createEmbeddedCheckout(
-    ud: string,
     uniqueId: string,
     customer: string,
     body: BillingSubscribeDto,
@@ -722,7 +715,6 @@ body.period === 'MONTHLY'
           ...body,
           userId,
           uniqueId,
-          ud,
         },
       },
       ...(body.datafast_session_id && body.datafast_visitor_id
@@ -750,7 +742,6 @@ body.period === 'MONTHLY'
   }
 
   private async createCheckoutSession(
-    ud: string,
     uniqueId: string,
     customer: string,
     body: BillingSubscribeDto,
@@ -785,7 +776,6 @@ body.period === 'MONTHLY'
           ...body,
           userId,
           uniqueId,
-          ud,
         },
       },
       allow_promotion_codes: body.period === 'MONTHLY',
@@ -1121,7 +1111,6 @@ body.period === 'MONTHLY'
   }
 
   async embedded(
-    uniqueId: string,
     organizationId: string,
     userId: string,
     body: BillingSubscribeDto,
@@ -1169,7 +1158,6 @@ body.period === 'MONTHLY'
       }));
 
     return this.createEmbeddedCheckout(
-      uniqueId,
       id,
       customer,
       body,
@@ -1180,7 +1168,6 @@ body.period === 'MONTHLY'
   }
 
   async subscribe(
-    uniqueId: string,
     organizationId: string,
     userId: string,
     body: BillingSubscribeDto,
@@ -1229,7 +1216,6 @@ body.period === 'MONTHLY'
 
     if (!getCurrentSubscriptions) {
       return this.createCheckoutSession(
-        uniqueId,
         id,
         customer,
         body,
@@ -1256,7 +1242,6 @@ body.period === 'MONTHLY'
           ...body,
           userId,
           id,
-          ud: uniqueId,
         },
         proration_behavior: 'always_invoice',
         items: [
@@ -1275,28 +1260,6 @@ body.period === 'MONTHLY'
         portal: url,
       };
     }
-  }
-
-  async paymentSucceeded(event: Stripe.InvoicePaymentSucceededEvent) {
-    // get subscription from payment
-    const subscriptionId =
-      event.data.object.parent?.subscription_details?.subscription;
-    if (!subscriptionId) {
-      return { ok: true };
-    }
-    const subscription = await stripe.subscriptions.retrieve(
-      typeof subscriptionId === 'string' ? subscriptionId : subscriptionId.id
-    );
-
-    const { userId, ud } = subscription.metadata;
-    const user = await this._userService.getUserById(userId);
-    if (user && user.ip && user.agent) {
-      this._trackService.track(ud, user.ip, user.agent, TrackEnum.Purchase, {
-        value: event.data.object.amount_paid / 100,
-      });
-    }
-
-    return { ok: true };
   }
 
   async getCharges(organizationId: string) {

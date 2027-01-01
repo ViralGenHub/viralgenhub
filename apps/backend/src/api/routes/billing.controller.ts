@@ -131,9 +131,7 @@ export class BillingController {
       return { blocked: true };
     }
 
-    const uniqueId = req?.cookies?.track;
     return (await this.provider(org)).embedded(
-      uniqueId,
       org.id,
       user.id,
       body,
@@ -156,9 +154,7 @@ export class BillingController {
       return { blocked: true };
     }
 
-    const uniqueId = req?.cookies?.track;
     return (await this.provider(org)).subscribe(
-      uniqueId,
       org.id,
       user.id,
       body,

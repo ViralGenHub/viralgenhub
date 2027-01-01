@@ -76,7 +76,8 @@ export const startMcp = async (app: INestApplication) => {
 
   const mastra = await mastraService.mastra();
   const agent = mastra.getAgent('postiz');
-  const agentTools = await agent.listTools();
+  // not agent.listTools(): those are cleaned for our own AI provider
+  const agentTools = await loadToolsService.loadTools();
   const tools = {
     ...agentTools,
     // tools that only make sense inside an MCP host (ui:// widgets)

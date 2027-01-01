@@ -4,9 +4,6 @@ jest.mock('file-type', () => ({ fileTypeFromBuffer: jest.fn() }));
 jest.mock('@gitroom/nestjs-libraries/database/prisma/posts/posts.service', () => ({
   PostsService: class {},
 }));
-jest.mock('@gitroom/nestjs-libraries/track/track.service', () => ({
-  TrackService: class {},
-}));
 jest.mock('@gitroom/nestjs-libraries/agent/agent.graph.insert.service', () => ({
   AgentGraphInsertService: class {},
 }));
@@ -55,7 +52,6 @@ const fakeRes = () => {
 const stream = async (url: string) => {
   const res = fakeRes();
   const controller = new PublicController(
-    {} as any,
     {} as any,
     {} as any,
     {} as any

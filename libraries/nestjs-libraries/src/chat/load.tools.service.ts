@@ -8,6 +8,7 @@ import { toolList } from '@gitroom/nestjs-libraries/chat/tools/tool.list';
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import dayjs from 'dayjs';
 import { aiSdkTextModel } from '@gitroom/nestjs-libraries/ai/ai.config';
+import { toolOutputForAi } from '@gitroom/nestjs-libraries/ai/google.data';
 
 export const AgentState = object({
   proverbs: array(string()).default([]),
@@ -46,6 +47,21 @@ export class LoadToolsService {
     );
   }
 
+  // For our own assistant: its model belongs to our AI provider, so what the
+  // tools return is cleaned of Google data first. loadTools() builds new tools
+  // on every call, so the ones MCP serves are not touched.
+  async loadAgentTools() {
+    const tools = await this.loadTools();
+    for (const [name, tool] of Object.entries(tools)) {
+      const execute = tool.execute?.bind(tool);
+      if (execute) {
+        tool.execute = async (...args: any[]) =>
+          toolOutputForAi(name, await execute(...args));
+      }
+    }
+    return tools;
+  }
+
   // Tools every install has, whatever features it configured
   coreToolNames() {
     return toolList
@@ -57,7 +73,7 @@ export class LoadToolsService {
   }
 
   async agent() {
-    const tools = await this.loadTools();
+    const tools = await this.loadAgentTools();
     return new Agent({
       id: 'postiz',
       name: 'postiz',

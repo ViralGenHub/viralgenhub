@@ -86,6 +86,10 @@ const CommentRow: FC<{
         'This month’s AI budget is used up. Suggestions start again next month; you can still reply yourself.'
       ),
       ai_off: t('comments_r_off', 'Suggestions are not available right now.'),
+      ai_platform: t(
+        'comments_r_platform',
+        'Suggestions are not available for YouTube comments. You can still reply yourself.'
+      ),
       ai_error: t('comments_r_error', 'Suggestion failed. Try again.'),
     })[reason] || reason;
 

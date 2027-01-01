@@ -40,9 +40,6 @@ import { WhatsNewSeenDto } from '@gitroom/nestjs-libraries/dtos/users/whats-new-
 import { isKnownWhatsNewId } from '@gitroom/helpers/utils/whats.new';
 import { HttpForbiddenException } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { ClientIp } from '@gitroom/nestjs-libraries/user/client.ip';
-import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
-import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
-import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { EngineFeatures } from '@gitroom/nestjs-libraries/services/engine.features';
 import {
@@ -61,7 +58,6 @@ export class UsersController {
     private _authService: AuthService,
     private _orgService: OrganizationService,
     private _userService: UsersService,
-    private _trackService: TrackService,
     private _overviewService: OverviewService,
     private _securityService: SecurityService
   ) {}
@@ -599,45 +595,5 @@ export class UsersController {
     });
 
     response.status(200).send();
-  }
-
-  @Post('/t')
-  async trackEvent(
-    @Res({ passthrough: true }) res: Response,
-    @Req() req: Request,
-    @GetUserFromRequest() user: User,
-    @ClientIp() ip: string,
-    @UserAgent() userAgent: string,
-    @Body()
-    body: { tt: TrackEnum; fbclid: string; additional: Record<string, any> }
-  ) {
-    const uniqueId = req?.cookies?.track || makeId(10);
-    const fbclid = req?.cookies?.fbclid || body.fbclid;
-    await this._trackService.track(
-      uniqueId,
-      ip,
-      userAgent,
-      body.tt,
-      body.additional,
-      fbclid,
-      user
-    );
-    if (!req.cookies.track) {
-      res.cookie('track', uniqueId, {
-        domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
-        ...(!process.env.NOT_SECURED
-          ? {
-              secure: true,
-              httpOnly: true,
-              sameSite: 'lax',
-            }
-          : {}),
-        expires: new Date(Date.now() + 1000 * 60 * 60 * 24 * 365),
-      });
-    }
-
-    res.status(200).json({
-      track: uniqueId,
-    });
   }
 }

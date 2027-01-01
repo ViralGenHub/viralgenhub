@@ -17,9 +17,6 @@ jest.mock(
   '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service',
   () => ({ OrganizationService: class {} })
 );
-jest.mock('@gitroom/nestjs-libraries/track/track.service', () => ({
-  TrackService: class {},
-}));
 jest.mock(
   '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service',
   () => ({ SubscriptionService: class {} })
@@ -35,7 +32,6 @@ import { UsersController } from './users.controller';
 describe('UsersController.getSelf', () => {
   it('drops password even if the middleware loaded it', async () => {
     const controller = new UsersController(
-      {} as any,
       {} as any,
       {} as any,
       {} as any,
@@ -59,7 +55,7 @@ describe('UsersController.getSelf', () => {
   it('adds engineUi booleans (additive) and takes overview from the overview service', async () => {
     process.env.ENGINE_UI_ORGS = 'org1';
     const controller = new UsersController(
-      {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
+      {} as any, {} as any, {} as any, {} as any, {} as any,
       { canView: async () => true } as any, { policyFor: async () => ({ reason: null as any, satisfied: true, blocked: false, forceSetup: false, graceDaysLeft: null as any, graceEndsAt: null as any }), nudgeFor: async () => ({ enabled: false, nudge: false }), revokeSession: async () => ({}) } as any
   );
     const res: any = await controller.getSelf(
@@ -81,7 +77,7 @@ describe('UsersController.getSelf', () => {
 describe('UsersController.getOverview', () => {
   const make = (canView: boolean) =>
     new UsersController(
-      {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
+      {} as any, {} as any, {} as any, {} as any, {} as any,
       { canView: async () => canView, getOverview: async () => ({ workspaces: [] as any[] }) } as any, { policyFor: async () => ({ reason: null as any, satisfied: true, blocked: false, forceSetup: false, graceDaysLeft: null as any, graceEndsAt: null as any }), nudgeFor: async () => ({ enabled: false, nudge: false }), revokeSession: async () => ({}) } as any
   );
 

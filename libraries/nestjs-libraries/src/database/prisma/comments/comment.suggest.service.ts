@@ -27,6 +27,7 @@ import {
 import { AiBudgetError } from '@gitroom/nestjs-libraries/database/prisma/ai-spend/ai.spend.service';
 import { isInHouse } from '@gitroom/nestjs-libraries/services/companion.features';
 import { aiTextEnabled } from '@gitroom/nestjs-libraries/ai/ai.config';
+import { isGoogleData } from '@gitroom/nestjs-libraries/ai/google.data';
 
 export const CRITICISM_WAIT_HOURS = 4;
 
@@ -42,6 +43,7 @@ export type NoSuggestion =
   | 'limit'
   | 'budget'
   | 'ai_off'
+  | 'ai_platform'
   | 'ai_error';
 
 export interface Suggestion {
@@ -144,6 +146,9 @@ export class CommentSuggestService {
     const tooSoon = readyAt > now;
     if (category === 'criticism' && tooSoon) {
       return done({ reason: 'wait', readyAt });
+    }
+    if (isGoogleData(integration.providerIdentifier)) {
+      return done({ reason: category === 'sensitive' ? 'sensitive' : 'ai_platform' });
     }
     if (!aiTextEnabled()) {
       return done({ reason: category === 'sensitive' ? 'sensitive' : 'ai_off' });

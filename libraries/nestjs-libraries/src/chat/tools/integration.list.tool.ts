@@ -42,6 +42,10 @@ export class IntegrationListTool implements AgentToolInterface {
           z.object({
             id: z.string(),
             name: z.string(),
+            nameIsCustom: z
+              .boolean()
+              .optional()
+              .describe('Whether the user chose this name themselves'),
             picture: z.string(),
             platform: z.string(),
             firstComment: z
@@ -66,6 +70,7 @@ export class IntegrationListTool implements AgentToolInterface {
             .filter((p) => !inputData.group || p.customer?.id === inputData.group)
             .map((p) => ({
               name: p.customName || p.name,
+              nameIsCustom: !!p.customName,
               id: p.id,
               disabled: p.disabled,
               picture: p.picture || '/no-picture.jpg',

@@ -19,7 +19,6 @@ interface VariableContextInterface {
   environment: string;
   discordUrl: string;
   uploadDirectory: string;
-  facebookPixel: string;
   telegramBotName: string;
   neynarClientId: string;
   // ViralGenHub: Google login needs YOUTUBE_CLIENT_ID; hide the button when unset.
@@ -66,7 +65,6 @@ const VariableContext = createContext({
   uploadDirectory: '',
   isSecured: false,
   telegramBotName: '',
-  facebookPixel: '',
   neynarClientId: '',
   googleLogin: false,
   appleClientId: '',

@@ -63,6 +63,25 @@ describe('suggested replies', () => {
     expect(usage.rows[0].used).toBe(1);
   });
 
+  it('never sends a YouTube comment to the model, and uses no suggestion', async () => {
+    const w = make();
+    const channel = { id: 'i1', organizationId: 'o1', providerIdentifier: 'youtube' } as any;
+    const comments = (w.suggest as any)._commentsService;
+    jest.spyOn(comments, 'syncPost').mockResolvedValue({ warning: null, truncated: false } as any);
+    w.items.rows[0].integrationId = 'i1';
+    const out = await w.suggest.prepare({
+      ctx: { provider: 'youtube' } as any,
+      integration: channel,
+      itemId: 'k1',
+      monthlyLimit: 5000,
+    });
+    expect(out.reason).toBe('ai_platform');
+    expect(out.suggestion).toBeNull();
+    expect(w.model.sort).not.toHaveBeenCalled();
+    expect(w.model.draft).not.toHaveBeenCalled();
+    expect(w.usage.rows[0]?.used || 0).toBe(0);
+  });
+
   it('suggests nothing when we already answered', async () => {
     const { suggest, model } = make('How many moons?', 1, answer(), [
       fbComment('r1', 'done', { from: { id: 'page-o1' }, parent: { id: 'c1' }, created_time: new Date().toISOString() }),

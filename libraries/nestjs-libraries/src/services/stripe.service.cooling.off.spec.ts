@@ -20,9 +20,6 @@ jest.mock(
     UsersService: class {},
   })
 );
-jest.mock('@gitroom/nestjs-libraries/track/track.service', () => ({
-  TrackService: class {},
-}));
 
 import {
   COOLING_OFF_DAYS,
