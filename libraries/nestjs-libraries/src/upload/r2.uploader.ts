@@ -15,6 +15,7 @@ import { Request, Response } from 'express';
 import crypto from 'crypto';
 import path from 'path';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import {
   r2BucketUrl,
@@ -79,6 +80,23 @@ const r2 = () =>
 function generateRandomString() {
   return makeId(20);
 }
+
+// An upload belongs to the workspace that started it: its uploadId and key are
+// remembered with that workspace for a day, and every later step asks for them.
+// req.org is set by both the app and the public API middleware.
+const UPLOAD_OWNER_SECONDS = 24 * 60 * 60;
+const uploadOwner = (uploadId: string) => `multipart:${uploadId}`;
+
+async function isOwnUpload(req: Request, key: unknown, uploadId: unknown) {
+  const orgId = (req as any).org?.id;
+  if (!orgId || typeof key !== 'string' || typeof uploadId !== 'string') {
+    return false;
+  }
+  return (await ioRedis.get(uploadOwner(uploadId))) === `${orgId}:${key}`;
+}
+
+const notYourUpload = (res: Response) =>
+  res.status(403).json({ message: 'Unknown or expired upload.' });
 
 export default async function handleR2Upload(
   endpoint: string,
@@ -154,6 +172,12 @@ export async function createMultipartUpload(req: Request, res: Response) {
 
     const command = new CreateMultipartUploadCommand({ ...params });
     const response = await r2().send(command);
+    await ioRedis.set(
+      uploadOwner(response.UploadId!),
+      `${(req as any).org?.id}:${response.Key}`,
+      'EX',
+      UPLOAD_OWNER_SECONDS
+    );
     return res.status(200).json({
       uploadId: response.UploadId,
       key: response.Key,
@@ -174,6 +198,9 @@ export async function prepareUploadParts(req: Request, res: Response) {
     parts.some((part) => !isValidPartNumber(part?.number))
   ) {
     return res.status(400).json({ message: 'Invalid upload parts.' });
+  }
+  if (!(await isOwnUpload(req, partData.key, partData.uploadId))) {
+    return notYourUpload(res);
   }
 
   const response = {
@@ -204,6 +231,9 @@ export async function prepareUploadParts(req: Request, res: Response) {
 
 export async function listParts(req: Request, res: Response) {
   const { key, uploadId } = req.body;
+  if (!(await isOwnUpload(req, key, uploadId))) {
+    return notYourUpload(res);
+  }
 
   try {
     const params = {
@@ -223,6 +253,10 @@ export async function listParts(req: Request, res: Response) {
 
 export async function completeMultipartUpload(req: Request, res: Response) {
   const { key, uploadId, parts } = req.body;
+  // before anything else: a refused call must not abort or delete the object
+  if (!(await isOwnUpload(req, key, uploadId))) {
+    return notYourUpload(res);
+  }
   if (
     !Array.isArray(parts) ||
     parts.length > MAX_MULTIPART_PARTS ||
@@ -335,6 +369,9 @@ async function multipartObjectSize(key: string, contentRange?: string) {
 
 export async function abortMultipartUpload(req: Request, res: Response) {
   const { key, uploadId } = req.body;
+  if (!(await isOwnUpload(req, key, uploadId))) {
+    return notYourUpload(res);
+  }
 
   try {
     const params = {
@@ -357,6 +394,9 @@ export async function signPart(req: Request, res: Response) {
   const partNumber = parseInt(req.body.partNumber);
   if (!isValidPartNumber(partNumber)) {
     return res.status(400).json({ message: 'Invalid upload parts.' });
+  }
+  if (!(await isOwnUpload(req, key, uploadId))) {
+    return notYourUpload(res);
   }
 
   const params = {

@@ -155,6 +155,12 @@ export class MediaController {
     @Body('name') name: string,
     @Body('originalName') originalName: string
   ) {
+    // Transloadit writes straight into the bucket and is the only uploader that
+    // calls this: without it there is nothing here to register
+    if (!process.env.TRANSLOADIT_AUTH || !process.env.TRANSLOADIT_TEMPLATE) {
+      throw new BadRequestException('Not available');
+    }
+
     if (!name) {
       return false;
     }
