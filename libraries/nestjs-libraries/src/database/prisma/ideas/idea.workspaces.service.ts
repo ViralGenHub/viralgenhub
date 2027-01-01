@@ -117,8 +117,9 @@ export class IdeaWorkspacesService {
     );
     const recent = await this.recent(orgs);
     const names = new Map(orgs.map((o) => [o.id, o.name]));
+    const marked = await this._ideaService.withDraftMedia(ids, ideas);
     return {
-      ideas: ideas.map(({ organizationId, ...idea }) => ({
+      ideas: marked.map(({ organizationId, ...idea }) => ({
         ...idea,
         workspaceId: organizationId,
         workspaceName: names.get(organizationId)!,

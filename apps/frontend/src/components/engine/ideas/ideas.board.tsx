@@ -173,6 +173,10 @@ export const IdeasBoard: FC = () => {
               modals.closeAll();
               onApprove(i);
             }}
+            onOpenDraft={(i) => {
+              modals.closeAll();
+              onOpenDraft(i);
+            }}
             onDrop={(i, reason) => {
               modals.closeAll();
               onDrop(i, reason);
@@ -181,7 +185,7 @@ export const IdeasBoard: FC = () => {
         ),
       });
     },
-    [modals, t, onApprove, onDrop, onSend, sendTargets]
+    [modals, t, onApprove, onOpenDraft, onDrop, onSend, sendTargets]
   );
 
   const engineUi = (user as any)?.engineUi;

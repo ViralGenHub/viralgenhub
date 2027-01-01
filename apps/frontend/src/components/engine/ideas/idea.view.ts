@@ -40,6 +40,8 @@ export type IdeaItem = {
   } | null;
   feedback: string | null;
   draftGroup: string | null;
+  // set by the server on an approved idea whose draft has no picture or video
+  draftNeedsMedia?: boolean;
   // contract v1.1, all optional (older rows have none)
   sound?: IdeaSound | null;
   analysis?: IdeaAnalysis | null;
@@ -467,3 +469,14 @@ export const platformList = (ids: string[], and = 'and') => {
     ? names.join('')
     : `${names.slice(0, -1).join(', ')} ${and} ${names[names.length - 1]}`;
 };
+
+// once a draft exists, opening it is the next step: nothing left to approve
+export const hasDraft = (idea: Pick<IdeaItem, 'status' | 'draftGroup'>) =>
+  idea.status === 'APPROVED' && !!idea.draftGroup;
+
+export const canApprove = (idea: Pick<IdeaItem, 'status' | 'draftGroup'>) =>
+  (idea.status === 'NEW' || idea.status === 'APPROVED') && !hasDraft(idea);
+
+export const isWordsOnly = (
+  idea: Pick<IdeaItem, 'status' | 'draftGroup' | 'draftNeedsMedia'>
+) => hasDraft(idea) && !!idea.draftNeedsMedia;

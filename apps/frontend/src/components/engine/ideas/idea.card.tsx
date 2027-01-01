@@ -4,11 +4,14 @@ import React, { FC, useCallback, useState } from 'react';
 import clsx from 'clsx';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
+  canApprove,
   DROP_REASONS,
   expiryView,
+  hasDraft,
   IdeaItem,
   IdeaWorkspace,
   isCopy,
+  isWordsOnly,
   oddsQualified,
   oddsView,
   outlierX,
@@ -162,7 +165,6 @@ export const IdeaCard: FC<{
   const expiry = expiryView(idea.expiresAt);
   const x = outlierX(idea.sourceOutlier);
   const expired = expiry.kind === 'expired';
-  const canApprove = idea.status === 'NEW' || idea.status === 'APPROVED';
   const toggleDrop = useCallback(() => setDropOpen((v) => !v), []);
   const thumb = safeHttpsUrl(idea.sourceThumbnailUrl);
   const sound = soundSummary(idea.sound);
@@ -295,8 +297,14 @@ export const IdeaCard: FC<{
 
       {!copy && <IdeaOdds idea={idea} />}
 
+      {isWordsOnly(idea) && (
+        <div className="text-red-400" data-testid="idea-words-only">
+          {t('ideas_words_only', 'Words only, needs a picture or video')}
+        </div>
+      )}
+
       <div className="flex flex-wrap gap-[6px] pt-[4px]">
-        {canApprove && (
+        {canApprove(idea) && (
           <button
             type="button"
             disabled={busy}
@@ -306,11 +314,11 @@ export const IdeaCard: FC<{
             {t('ideas_approve', 'Approve and make draft')}
           </button>
         )}
-        {idea.status === 'APPROVED' && !!idea.draftGroup && (
+        {hasDraft(idea) && (
           <button
             type="button"
             onClick={() => onOpenDraft(idea)}
-            className="h-[32px] px-[12px] rounded-[8px] border border-newTableBorder"
+            className="h-[32px] px-[12px] rounded-[8px] bg-btnPrimary text-white font-[600]"
           >
             {t('ideas_open_draft', 'Open draft')}
           </button>
