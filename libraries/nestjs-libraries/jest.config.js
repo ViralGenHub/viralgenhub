@@ -37,7 +37,7 @@ module.exports = {
     '<rootDir>/apps/backend/src/api/routes/posts.controller.*.spec.ts',
     '<rootDir>/apps/backend/src/api/routes/media.controller.*.spec.ts',
     '<rootDir>/apps/backend/src/api/routes/webhooks.controller.*.spec.ts',
-    '<rootDir>/apps/backend/src/services/auth/auth.controller.*.spec.ts',
+    '<rootDir>/apps/backend/src/api/routes/auth.controller.*.spec.ts',
     '<rootDir>/apps/backend/src/api/routes/admin.controller.*.spec.ts',
     '<rootDir>/apps/backend/src/api/routes/admin.insights.controller.spec.ts',
     '<rootDir>/apps/backend/src/api/routes/results.controller.spec.ts',
