@@ -244,7 +244,7 @@ Use the following social media platforms: ${JSON.stringify(
                 mentions.length
                   ? `
 [--integrations--]
-Channels the user named in this message: ${mentions.join(', ')}
+The channel name the user typed is this channel: ${mentions.join(', ')}. The code and the typed name are the same thing, so use only one of them in a sentence.
 [--integrations--]`
                   : ''
               }`
