@@ -476,11 +476,19 @@ export class AuthService {
     stateCookie?: string,
     meta: SessionMeta = {}
   ): Promise<LoginOutcome & { token?: string }> {
-    // the mobile app passes redirect_uri and keeps no cookies, the web flow
-    // never passes it, so the state nonce is only enforced for the web flow
+    // a mobile client keeps no cookies and passes this server's mobile callback
+    // as redirect_uri; the web flow never passes one. Only that exact address
+    // goes without the state nonce
+    const fromMobile =
+      !!process.env.NEXT_PUBLIC_BACKEND_URL &&
+      redirectUri ===
+        `${process.env.NEXT_PUBLIC_BACKEND_URL.replace(
+          /\/+$/,
+          ''
+        )}/auth/oauth-mobile-callback`;
     if (
       !process.env.NOT_SECURED &&
-      !redirectUri &&
+      !fromMobile &&
       (!state || state !== stateCookie)
     ) {
       throw new Error('Invalid state');

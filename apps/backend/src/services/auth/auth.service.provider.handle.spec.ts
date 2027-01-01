@@ -130,3 +130,29 @@ describe('AuthService: social sign-in accepts only its own handle', () => {
     await expect(exists('WALLET')).rejects.toThrow('Invalid user');
   });
 });
+
+describe('AuthService: social sign-in state check', () => {
+  const callback = 'https://app.example.test/api/auth/oauth-mobile-callback';
+  beforeAll(() => {
+    process.env.NEXT_PUBLIC_BACKEND_URL = 'https://app.example.test/api';
+    delete process.env.NOT_SECURED;
+  });
+
+  const withoutState = (redirectUri?: string) => {
+    const { svc } = build();
+    return svc.checkExists('GOOGLE', 'code', redirectUri, undefined, undefined);
+  };
+
+  it('is skipped for the mobile callback of this server', async () => {
+    await expect(withoutState(callback)).resolves.toBeDefined();
+  });
+
+  it.each([
+    undefined,
+    'x',
+    'https://elsewhere.example/auth/oauth-mobile-callback',
+    `${callback}?x=1`,
+  ])('applies with redirect_uri %s', async (redirectUri) => {
+    await expect(withoutState(redirectUri)).rejects.toThrow('Invalid state');
+  });
+});
