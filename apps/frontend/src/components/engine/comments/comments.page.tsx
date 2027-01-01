@@ -13,6 +13,11 @@ import { BrandVoicePanel } from '@gitroom/frontend/components/engine/brand-voice
 import { SpendLine } from '@gitroom/frontend/components/engine/comments/spend.line';
 import { AutoPanel } from '@gitroom/frontend/components/engine/comments/auto.panel';
 import { ThreadCard } from '@gitroom/frontend/components/engine/comments/thread.card';
+import {
+  ChannelTag,
+  usePlatformMessage,
+} from '@gitroom/frontend/components/engine/comments/channel.tag';
+import { channelLabel } from '@gitroom/frontend/components/engine/comments/comments.view';
 
 const CATEGORIES = [
   'question',
@@ -41,13 +46,18 @@ const Inbox: FC = () => {
   const [integrationId, setIntegrationId] = useState('');
   const [category, setCategory] = useState('');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<{
+    // unset when our own server failed, not one channel's platform
+    channel?: { name: string; providerIdentifier: string };
+    text: string;
+  } | null>(null);
+  const platformMessage = usePlatformMessage();
   const { data: channels } = useCommentChannels();
   const { data, isLoading, mutate } = useInbox(integrationId, category);
 
   const sync = async () => {
     setBusy(true);
-    setMessage('');
+    setMessage(null);
     try {
       for (const channel of channels || []) {
         if (integrationId && channel.id !== integrationId) {
@@ -57,12 +67,18 @@ const Inbox: FC = () => {
           integrationId: channel.id,
         });
         if (res.reason === 'platform_error' || res.warning) {
-          setMessage(`${channel.name}: ${res.message || res.warning}`);
+          setMessage({
+            channel,
+            text: platformMessage(
+              channel.providerIdentifier,
+              res.message || res.warning
+            ),
+          });
         }
       }
       await mutate();
     } catch (e) {
-      setMessage((e as Error).message);
+      setMessage({ text: (e as Error).message });
     }
     setBusy(false);
   };
@@ -78,7 +94,7 @@ const Inbox: FC = () => {
           <option value="">{t('comments_all_channels', 'All channels')}</option>
           {(channels || []).map((c) => (
             <option key={c.id} value={c.id}>
-              {c.name}
+              {channelLabel(c)}
             </option>
           ))}
         </select>
@@ -100,14 +116,37 @@ const Inbox: FC = () => {
             : t('comments_check', 'Check for new comments')}
         </button>
       </div>
-      {!!message && <div className="text-[13px] text-red-400">{message}</div>}
+      <div className="text-[13px] text-textItemBlur">
+        {t(
+          'comments_scope',
+          'Shows comments from the last 30 days, and only on posts sent from ViralGenHub in the last 90 days.'
+        )}
+      </div>
+      {!!channels?.length && (
+        <ul className="flex flex-wrap gap-[12px] text-[13px]">
+          {channels.map((c) => (
+            <li key={c.id}>
+              <ChannelTag channel={c} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {!!message && (
+        <div className="text-[13px] text-red-400 flex flex-wrap items-center gap-[6px]">
+          {!!message.channel && <ChannelTag channel={message.channel} />}
+          <span>{message.text}</span>
+        </div>
+      )}
       <SpendLine />
       <BrandVoicePanel />
       {canAuto && <AutoPanel />}
       {isLoading && <LoadingComponent />}
       {data && !data.threads.length && (
         <div className="text-textColor/70">
-          {t('comments_empty', 'No comments from the last 30 days.')}
+          {t(
+            'comments_empty_sent',
+            'No comments from the last 30 days on posts sent from ViralGenHub. Comments on posts made elsewhere are not shown here.'
+          )}
         </div>
       )}
       {data?.threads.map((thread) => (
