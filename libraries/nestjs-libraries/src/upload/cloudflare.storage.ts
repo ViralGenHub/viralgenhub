@@ -235,9 +235,17 @@ class CloudflareStorage implements IUploadProvider {
   }
 
   isStoredUrl(url: string) {
-    // only the exact link of a file, the storage has no folders
-    const folder = url.slice(0, url.lastIndexOf('/'));
-    return !!this._uploadUrl && folder === this._uploadUrl;
+    // only the exact link of a file in our bucket: the app writes to the root,
+    // files moved from local storage keep their folders. The prefix pins the
+    // origin, the rest must be a path nothing can rewrite
+    if (!this._uploadUrl || !url.startsWith(this._uploadUrl + '/')) {
+      return false;
+    }
+    const key = url.slice(this._uploadUrl.length + 1);
+    return (
+      !/[\\?#\s\x00-\x1f]|%(2e|2f|5c)/i.test(key) &&
+      key.split('/').every((part) => part && part !== '.' && part !== '..')
+    );
   }
 
   async readFile(fileName: string) {
