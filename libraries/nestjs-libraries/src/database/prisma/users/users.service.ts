@@ -147,7 +147,13 @@ export class UsersService {
           purgeAfter
         );
       } else {
-        await this._organizationRepository.deleteTeamMember(org.id, userId);
+        const removed = await this._organizationRepository.deleteTeamMember(
+          org.id,
+          userId
+        );
+        if (removed && removed.role !== Role.USER) {
+          await this._notificationService.apiKeyReplaced(org.id);
+        }
       }
     }
 

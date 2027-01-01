@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable, Logger, NestMiddleware } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
-import { Organization } from '@prisma/client';
+import { Organization, Role } from '@prisma/client';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { OAuthService } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.service';
 import { HttpForbiddenException } from '@gitroom/nestjs-libraries/services/exception.filter';
@@ -23,9 +23,9 @@ export class PublicAuthMiddleware implements NestMiddleware {
     private _newAccountGate: NewAccountGateService
   ) {}
 
-  private setOrg(req: Request, org: Organization) {
+  private setOrg(req: Request, org: Organization, role: Role = 'SUPERADMIN') {
     // @ts-ignore
-    req.org = { ...org, users: [{ users: { role: 'SUPERADMIN' } }] };
+    req.org = { ...org, users: [{ users: { role } }] };
   }
 
   async use(req: Request, res: Response, next: NextFunction) {
@@ -37,6 +37,8 @@ export class PublicAuthMiddleware implements NestMiddleware {
     }
     try {
       let org: Organization & { subscription?: unknown };
+      // an API key acts for the workspace, an OAuth token for its member
+      let role: Role = 'SUPERADMIN';
       const isOAuthApp = auth.startsWith('pos_');
 
       // @ts-ignore
@@ -52,6 +54,7 @@ export class PublicAuthMiddleware implements NestMiddleware {
         }
 
         org = authorization.organization;
+        role = authorization.role;
         // The user who approved the OAuth app, so /me can show who is connected
         // @ts-ignore
         req.oauthUserId = authorization.userId;
@@ -93,7 +96,7 @@ export class PublicAuthMiddleware implements NestMiddleware {
         return;
       }
 
-      this.setOrg(req, org);
+      this.setOrg(req, org, role);
       const includeDeleted =
         (req.headers['x-postiz-include-deleted'] as string)?.trim() === 'true';
       // @ts-ignore
