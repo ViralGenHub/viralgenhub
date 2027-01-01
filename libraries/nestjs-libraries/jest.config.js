@@ -13,6 +13,8 @@ const root = path.resolve(__dirname, '../..');
 module.exports = {
   rootDir: root,
   testEnvironment: 'node',
+  // a fresh worker per spec file: a module one spec mocks must not break the next
+  workerIdleMemoryLimit: '1MB',
   // only the specs that run without a database or network
   testMatch: [
     '<rootDir>/libraries/nestjs-libraries/src/**/*.spec.ts',
@@ -27,8 +29,19 @@ module.exports = {
     '<rootDir>/libraries/helpers/src/utils/workspace.roles.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/whats.new.spec.ts',
     '<rootDir>/libraries/helpers/src/utils/browser.extension.spec.ts',
+    '<rootDir>/libraries/helpers/src/utils/array.items.limit.spec.ts',
+    '<rootDir>/libraries/helpers/src/utils/reddit.preview.sanitize.spec.ts',
+    '<rootDir>/libraries/helpers/src/utils/sanitize.post.content.spec.ts',
     '<rootDir>/apps/frontend/src/components/engine/**/*.spec.ts',
     '<rootDir>/apps/backend/src/api/routes/users.controller.*.spec.ts',
+    '<rootDir>/apps/backend/src/api/routes/public.controller.*.spec.ts',
+    '<rootDir>/apps/backend/src/api/routes/no.auth.integrations.controller.*.spec.ts',
+    '<rootDir>/apps/backend/src/api/routes/integrations.controller.*.spec.ts',
+    '<rootDir>/apps/backend/src/api/routes/copilot.controller.*.spec.ts',
+    '<rootDir>/apps/backend/src/api/routes/posts.controller.*.spec.ts',
+    '<rootDir>/apps/backend/src/api/routes/media.controller.*.spec.ts',
+    '<rootDir>/apps/backend/src/api/routes/webhooks.controller.*.spec.ts',
+    '<rootDir>/apps/backend/src/api/routes/auth.controller.*.spec.ts',
     '<rootDir>/apps/backend/src/api/routes/admin.controller.*.spec.ts',
     '<rootDir>/apps/backend/src/api/routes/admin.insights.controller.spec.ts',
     '<rootDir>/apps/backend/src/api/routes/results.controller.spec.ts',

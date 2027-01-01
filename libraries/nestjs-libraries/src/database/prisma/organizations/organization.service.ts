@@ -217,7 +217,15 @@ export class OrganizationService {
       throw new Error('You do not have permission to delete this user');
     }
 
-    return this._organizationRepository.deleteTeamMember(org.id, userId);
+    const removed = await this._organizationRepository.deleteTeamMember(
+      org.id,
+      userId
+    );
+    if (removed && removed.role !== 'USER') {
+      await this._notificationsService.apiKeyReplaced(org.id);
+    }
+
+    return removed;
   }
 
   disableOrEnableNonSuperAdminUsers(orgId: string, disable: boolean) {

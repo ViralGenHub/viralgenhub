@@ -24,7 +24,12 @@ import { MastraService } from '@gitroom/nestjs-libraries/chat/mastra.service';
 import { Request, Response } from 'express';
 import { RequestContext } from '@mastra/core/di';
 import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
-import { AuthorizationActions, Sections } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
+import {
+  AuthorizationActions,
+  Sections,
+  SubscriptionException,
+} from '@gitroom/backend/services/auth/permissions/permission.exception.class';
+import { PermissionsService } from '@gitroom/backend/services/auth/permissions/permissions.service';
 
 export type ChannelsContext = {
   integrations: string;
@@ -42,14 +47,29 @@ const copilotCors = () => ({
   credentials: !process.env.NOT_SECURED,
 });
 
+// The app mounts CopilotKit on every page, for every plan, and it first asks the
+// runtime to describe itself. That calls no model. Everything else does.
+const isRuntimeInfo = (body: any) =>
+  body?.method === 'info' &&
+  Object.keys(body).every((key) => ['method', 'params', 'body'].includes(key));
+
 @Controller('/copilot')
 export class CopilotController {
   constructor(
     private _subscriptionService: SubscriptionService,
-    private _mastraService: MastraService
+    private _mastraService: MastraService,
+    private _permissionsService: PermissionsService
   ) {}
   @Post('/chat')
-  chatAgent(@Req() req: Request, @Res() res: Response) {
+  async chatAgent(
+    @Req() req: Request,
+    @Res() res: Response,
+    @GetOrgFromRequest() organization: Organization
+  ) {
+    if (!isRuntimeInfo(req.body)) {
+      await this.assertPlanHasAI(organization);
+    }
+
     if (!aiTextEnabled()) {
       Logger.warn(
         'AI text provider key not set, chat functionality will not work'
@@ -68,6 +88,22 @@ export class CopilotController {
     });
 
     return copilotRuntimeHandler(req, res);
+  }
+
+  private async assertPlanHasAI(organization: Organization) {
+    const ability = await this._permissionsService.check(
+      organization.id,
+      organization.createdAt,
+      // @ts-ignore added by the auth middleware
+      organization.users[0].role,
+      [[AuthorizationActions.Create, Sections.AI]]
+    );
+    if (!ability.can(AuthorizationActions.Create, Sections.AI)) {
+      throw new SubscriptionException({
+        action: AuthorizationActions.Create,
+        section: Sections.AI,
+      });
+    }
   }
 
   @Post('/agent')

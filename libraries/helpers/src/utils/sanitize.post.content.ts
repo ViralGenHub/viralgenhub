@@ -47,6 +47,9 @@ export const sanitizePostContent = (value: unknown): string => {
   return DOMPurify.sanitize(value, {
     ALLOWED_TAGS,
     ALLOWED_ATTR,
+    // only the two mention attributes of ALLOWED_ATTR, no other data-*
+    ALLOW_DATA_ATTR: false,
+    ADD_URI_SAFE_ATTR: ['data-mention-id', 'data-mention-label'],
     ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|\/|#)/i,
   });
 };

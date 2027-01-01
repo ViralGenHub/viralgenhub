@@ -147,7 +147,13 @@ export class UsersService {
           purgeAfter
         );
       } else {
-        await this._organizationRepository.deleteTeamMember(org.id, userId);
+        const removed = await this._organizationRepository.deleteTeamMember(
+          org.id,
+          userId
+        );
+        if (removed && removed.role !== Role.USER) {
+          await this._notificationService.apiKeyReplaced(org.id);
+        }
       }
     }
 
@@ -174,8 +180,8 @@ export class UsersService {
     return this._usersRepository.setDisabled(id, disabled);
   }
 
-  updatePassword(id: string, password: string) {
-    return this._usersRepository.updatePassword(id, password);
+  updatePassword(id: string, password: string, tokenVersion?: number) {
+    return this._usersRepository.updatePassword(id, password, tokenVersion);
   }
 
   getPersonal(userId: string) {

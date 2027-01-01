@@ -36,6 +36,7 @@ jest.mock('@gitroom/helpers/auth/auth.service', () => {
 
 import { AuthService, SessionMeta } from './auth.service';
 import { signPurposeToken } from '@gitroom/helpers/auth/purpose.tokens';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 
 const ip = '203.0.113.9';
 const ua = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/120.0 Safari/537.36';
@@ -134,9 +135,11 @@ describe('AuthService: sign-in with and without 2FA', () => {
 
     it('Google sign-in returns a session at once and still accepts an invite', async () => {
       const { svc, orgs } = build({ user: baseUser({ providerName: 'GOOGLE' }), factors: noFactors });
-      const res = await svc.checkExists('GOOGLE', 'code', 'https://x/cb');
+      const res = await svc.checkExists('GOOGLE', 'code', undefined, 's', 's');
       expect(res.challenge).toBeUndefined();
       expect(decode(res.jwt!).id).toBe('u1');
+      // the handle the code exchange would have issued
+      await ioRedis.set('providerToken:GOOGLE:t', 'provider-token');
       const login = await svc.routeAuth(
         'GOOGLE' as any,
         { providerToken: 't' } as any,
@@ -178,11 +181,13 @@ describe('AuthService: sign-in with and without 2FA', () => {
 
     it('Google login for a 2FA user goes to step 2 (no session, no invite accepted yet)', async () => {
       const { svc, security, orgs } = build({ user: user(), factors: totp });
-      const res = await svc.checkExists('GOOGLE', 'code', 'https://x/cb');
+      const res = await svc.checkExists('GOOGLE', 'code', undefined, 's', 's');
       expect(res.jwt).toBeUndefined();
       expect(res.challenge).toBeDefined();
       expect(security.createSession).not.toHaveBeenCalled();
 
+      // the handle the code exchange would have issued
+      await ioRedis.set('providerToken:GOOGLE:t', 'provider-token');
       const viaRoute = await svc.routeAuth(
         'GOOGLE' as any,
         { providerToken: 't' } as any,
@@ -200,7 +205,7 @@ describe('AuthService: sign-in with and without 2FA', () => {
         user: baseUser(),
         factors: { totp: false, passkeys: 2, any: true },
       });
-      const res = await svc.checkExists('GOOGLE', 'code', 'https://x/cb');
+      const res = await svc.checkExists('GOOGLE', 'code', undefined, 's', 's');
       expect(res.challenge?.methods).toEqual({ totp: false, passkeys: 2 });
     });
 
@@ -226,14 +231,14 @@ describe('AuthService: sign-in with and without 2FA', () => {
       const { svc } = build({ user: u, factors: totp });
       const trust = svc.signTrustToken(u);
       const other = build({ user: { ...u, id: 'u2' }, factors: totp });
-      const asOther = await other.svc.checkExists('GOOGLE', 'c', 'r', undefined, undefined, {
+      const asOther = await other.svc.checkExists('GOOGLE', 'c', undefined, 's', 's', {
         cookies: { vgh_trust: trust },
       });
       expect(asOther.challenge).toBeDefined();
 
       const afterReset = build({ user: { ...u, tokenVersion: 1 }, factors: totp });
       expect(
-        (await afterReset.svc.checkExists('GOOGLE', 'c', 'r', undefined, undefined, {
+        (await afterReset.svc.checkExists('GOOGLE', 'c', undefined, 's', 's', {
           cookies: { vgh_trust: trust },
         })).challenge
       ).toBeDefined();
@@ -243,7 +248,7 @@ describe('AuthService: sign-in with and without 2FA', () => {
         factors: totp,
       });
       expect(
-        (await reEnrolled.svc.checkExists('GOOGLE', 'c', 'r', undefined, undefined, {
+        (await reEnrolled.svc.checkExists('GOOGLE', 'c', undefined, 's', 's', {
           cookies: { vgh_trust: trust },
         })).challenge
       ).toBeDefined();

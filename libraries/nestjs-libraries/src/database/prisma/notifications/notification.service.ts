@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { NotificationsRepository } from '@gitroom/nestjs-libraries/database/prisma/notifications/notifications.repository';
 import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
@@ -10,12 +10,36 @@ export type NotificationType = 'success' | 'fail' | 'info';
 
 @Injectable()
 export class NotificationService {
+  private readonly _logger = new Logger(NotificationService.name);
+
   constructor(
     private _notificationRepository: NotificationsRepository,
     private _emailService: EmailService,
     private _organizationRepository: OrganizationRepository,
     private _temporalService: TemporalService
   ) {}
+
+  // Tells the workspace that its API key changed, so scripts and MCP
+  // connections that still hold the old one can be updated. Never fails the
+  // removal that caused it.
+  async apiKeyReplaced(orgId: string) {
+    this._logger.warn(
+      `API key of organization ${orgId} replaced: an Owner or Admin was removed`
+    );
+    const subject = 'Your workspace API key was replaced';
+    try {
+      await this.inAppNotification(
+        orgId,
+        subject,
+        'A team member who could see the API key was removed from this workspace, so the key was replaced. Update any script, automation or MCP link that uses the old key. The new key is in Settings.',
+        true,
+        false,
+        'info'
+      );
+    } catch (err) {
+      this._logger.error(`Could not announce the new API key of ${orgId}`);
+    }
+  }
 
   getMainPageCount(organizationId: string, userId: string) {
     return this._notificationRepository.getMainPageCount(

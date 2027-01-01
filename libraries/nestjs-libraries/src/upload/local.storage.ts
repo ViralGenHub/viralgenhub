@@ -208,6 +208,32 @@ export class LocalStorage implements IUploadProvider {
     };
   }
 
+  isStoredUrl(url: string) {
+    const base = process.env.FRONTEND_URL;
+    if (!base || /\\|%2e|%2f|%5c/i.test(url)) {
+      return false;
+    }
+
+    // fetch rewrites an address before requesting it, so what is judged is the
+    // rewritten form, and a link that changes on the way is not a file's link
+    try {
+      const parsed = new URL(url);
+      const uploads = new URL(base + '/uploads/');
+      return (
+        parsed.href === url &&
+        parsed.href.startsWith(uploads.href) &&
+        !parsed.search &&
+        !parsed.hash &&
+        parsed.pathname
+          .slice(uploads.pathname.length)
+          .split('/')
+          .every((part) => !!part)
+      );
+    } catch {
+      return false;
+    }
+  }
+
   // Accepts either the public URL or the filesystem path. Callers can pass a
   // stored media name or path, so only a file inside the upload directory is
   // ever deleted: resolve() collapses any `..` segments before the comparison

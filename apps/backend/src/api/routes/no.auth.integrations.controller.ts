@@ -5,8 +5,10 @@ import {
   HttpException,
   Param,
   Post,
+  Req,
   UseFilters,
 } from '@nestjs/common';
+import { Request } from 'express';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { ConnectIntegrationDto } from '@gitroom/nestjs-libraries/dtos/integrations/connect.integration.dto';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
@@ -25,6 +27,18 @@ import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integration
 import { EarlyAccessService } from '@gitroom/nestjs-libraries/database/prisma/early-access/early.access.service';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
+
+// provider errors carry requests and responses, which hold codes and tokens:
+// only the message and status are logged
+const safeError = (err: any) => ({
+  message: String(err?.message ?? 'unknown error')
+    .replace(
+      /((?:access_token|refresh_token|client_secret|code|token)["']?\s*[=:]\s*["']?)[^&\s"',}]+/gi,
+      '$1***'
+    )
+    .slice(0, 500),
+  status: err?.response?.status ?? err?.status,
+});
 
 @ApiTags('Integrations')
 @Controller('/integrations')
@@ -47,7 +61,8 @@ export class NoAuthIntegrationsController {
   @UseFilters(new NotEnoughScopesFilter())
   async connectSocialMedia(
     @Param('integration') integration: string,
-    @Body() body: ConnectIntegrationDto
+    @Body() body: ConnectIntegrationDto,
+    @Req() req: Request
   ) {
     if (
       !this._integrationManager
@@ -77,6 +92,26 @@ export class NoAuthIntegrationsController {
     }
 
     const org = await this._organizationService.getOrgById(organization);
+
+    // The dashboard leaves a cookie in the browser that asked for the
+    // connection. A browser without it was only given the platform's link (an
+    // invite link, the public API), so its owner is told where the channel goes
+    // and asked first. Nothing of the state is used up, the page sends it
+    // again. Without HTTPS the frontend and the backend share no cookies
+    if (!process.env.NOT_SECURED && body.confirmed !== true) {
+      const browser = await ioRedis.get(`browser:${body.state}`);
+      if (!browser || browser !== req.cookies?.connect) {
+        throw new HttpException(
+          {
+            confirm: {
+              platform: integrationProvider.name,
+              workspace: org?.name,
+            },
+          },
+          428
+        );
+      }
+    }
 
     if (!integrationProvider.customFields) {
       await ioRedis.del(`login:${body.state}`);
@@ -193,7 +228,7 @@ export class NoAuthIntegrationsController {
           });
         }
 
-        console.log(`Authentication failed for ${integration}:`, err);
+        console.log(`Authentication failed for ${integration}:`, safeError(err));
         return res({
           error: 'Authentication failed',
           accessToken: '',
@@ -291,7 +326,7 @@ export class NoAuthIntegrationsController {
     this._refreshIntegrationService
       .startRefreshWorkflow(org.id, createUpdate.id, integrationProvider)
       .catch((err) => {
-        console.log(err);
+        console.log(safeError(err));
       });
 
     // Fetch pages if this is a two-step provider and not a refresh
@@ -311,7 +346,7 @@ export class NoAuthIntegrationsController {
           pages = await integrationProvider[fetchMethod](accessToken);
         }
       } catch (err) {
-        console.log('Failed to fetch pages:', err);
+        console.log('Failed to fetch pages:', safeError(err));
       }
     }
 

@@ -350,12 +350,13 @@ export class UsersRepository {
     });
   }
 
-  async updatePassword(id: string, password: string) {
+  async updatePassword(id: string, password: string, tokenVersion?: number) {
     const hashed = await AuthService.hashPassword(password);
     return this._user.model.user.update({
       where: {
         id,
         providerName: Provider.LOCAL,
+        ...(tokenVersion === undefined ? {} : { tokenVersion }),
       },
       data: {
         password: hashed,

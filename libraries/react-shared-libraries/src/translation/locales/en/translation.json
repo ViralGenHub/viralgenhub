@@ -1,4 +1,8 @@
 {
+  "vgh_connect_confirm_title": "Connect your {{platform}} to the workspace \"{{workspace}}\"?",
+  "vgh_connect_confirm_workspace": "Whoever manages the workspace \"{{workspace}}\" will be able to schedule and publish posts from your {{platform}} account. Only continue if you started this connection yourself, or you trust whoever sent you the link.",
+  "vgh_connect_confirm_continue": "Yes, connect my account",
+  "vgh_connect_confirm_close": "Not what you expected? Close this page and nothing will be connected.",
   "calendar": "Calendar",
   "webhooks": "Webhooks",
   "webhooks_are_a_way_to_get_notified_when_something_happens_in_postiz_via_an_http_request": "Webhooks are a way to get notified when something happens in ViralGenHub via\n an HTTP request.",

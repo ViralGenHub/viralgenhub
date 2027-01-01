@@ -12,7 +12,8 @@ export class OrganizationRepository {
   constructor(
     private _organization: PrismaRepository<'organization'>,
     private _userOrg: PrismaRepository<'userOrganization'>,
-    private _user: PrismaRepository<'user'>
+    private _user: PrismaRepository<'user'>,
+    private _oauthAuth: PrismaRepository<'oAuthAuthorization'>
   ) {}
 
   async createMaxUser(
@@ -445,6 +446,8 @@ export class OrganizationRepository {
       return false;
     }
 
+    await this.revokeOAuthAuthorizations(orgId, userId);
+
     const create = await this._userOrg.model.userOrganization.create({
       data: {
         role,
@@ -624,8 +627,23 @@ export class OrganizationRepository {
     });
   }
 
+  private revokeOAuthAuthorizations(orgId: string, userId: string) {
+    return this._oauthAuth.model.oAuthAuthorization.updateMany({
+      where: {
+        organizationId: orgId,
+        userId,
+        revokedAt: null,
+      },
+      data: {
+        revokedAt: new Date(),
+      },
+    });
+  }
+
   async deleteTeamMember(orgId: string, userId: string) {
-    return this._userOrg.model.userOrganization.delete({
+    await this.revokeOAuthAuthorizations(orgId, userId);
+
+    const removed = await this._userOrg.model.userOrganization.delete({
       where: {
         userId_organizationId: {
           userId,
@@ -633,6 +651,14 @@ export class OrganizationRepository {
         },
       },
     });
+
+    // Owners and Admins are shown the workspace API key, so it leaves with
+    // them. Only on a removal: a member disabled by a plan change stays.
+    if (removed && removed.role !== Role.USER) {
+      await this.updateApiKey(orgId);
+    }
+
+    return removed;
   }
 
   disableOrEnableNonSuperAdminUsers(orgId: string, disable: boolean) {

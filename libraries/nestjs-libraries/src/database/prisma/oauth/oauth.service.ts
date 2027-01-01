@@ -589,9 +589,20 @@ export class OAuthService {
     return this._oauthRepository.deleteSelfHostedAuthorization(id);
   }
 
+  // A token is only as good as the membership of the person who approved it,
+  // and carries that person's current role
   async getOrgByOAuthToken(token: string) {
-    const encrypted = AuthService.fixedEncryption(token);
-    return this._oauthRepository.findByAccessToken(encrypted);
+    const authorization = await this._oauthRepository.findByAccessToken(
+      AuthService.fixedEncryption(token)
+    );
+    const membership = authorization?.user.organizations.find(
+      (org) => org.organizationId === authorization.organizationId
+    );
+    if (!membership) {
+      return null;
+    }
+
+    return { ...authorization!, role: membership.role };
   }
 
   async getUserInfo(authorization?: string) {
