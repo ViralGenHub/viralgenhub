@@ -1,12 +1,4 @@
 import 'reflect-metadata';
-jest.mock('@gitroom/nestjs-libraries/ai/ai.config', () => ({
-  aiTextEnabled: class {
-    catch() {}
-  },
-  copilotServiceAdapter: class {
-    catch() {}
-  },
-}));
 jest.mock('@gitroom/nestjs-libraries/user/org.from.request', () => ({
   GetOrgFromRequest: () => () => undefined,
 }));
@@ -79,6 +71,13 @@ jest.mock('@gitroom/nestjs-libraries/dtos/comments/add.comment.dto', () => ({
 jest.mock('@gitroom/nestjs-libraries/user/client.ip', () => ({
   ClientIp: () => () => undefined,
 }));
+jest.mock('@gitroom/nestjs-libraries/ai/ai.config', () => ({
+  aiTextEnabled: () => false,
+  copilotServiceAdapter: jest.fn(),
+}));
+jest.mock('@gitroom/backend/services/auth/permissions/permissions.service', () => ({
+  PermissionsService: class {},
+}));
 jest.mock('@copilotkit/runtime', () => ({
   CopilotRuntime: class {},
   copilotRuntimeNodeHttpEndpoint: jest.fn(),
@@ -98,8 +97,42 @@ const policies = (handler: Function) =>
   Reflect.getMetadata(CHECK_POLICIES_KEY, handler);
 
 describe('AI routes ask for a plan with AI', () => {
-  it('POST /copilot/chat', () => {
-    expect(policies(CopilotController.prototype.chatAgent)).toEqual(ai);
+  const chat = (body: object, hasAi: boolean) => {
+    delete process.env.OPENAI_API_KEY;
+    const res: any = { json: jest.fn() };
+    res.status = jest.fn(() => res);
+    const check = jest.fn(async () => ({ can: () => hasAi }));
+    const controller = new CopilotController(
+      {} as any,
+      {} as any,
+      { check } as any
+    );
+    const done = controller.chatAgent(
+      { body } as any,
+      res,
+      { id: 'org1', users: [{ role: 'ADMIN' }] } as any
+    );
+    return { done, res };
+  };
+
+  it('POST /copilot/chat refuses a plan without AI', async () => {
+    await expect(
+      chat({ method: 'agent/run' }, false).done
+    ).rejects.toBeDefined();
+    await expect(
+      chat({ method: 'info', query: 'mutation {}' }, false).done
+    ).rejects.toBeDefined();
+  });
+
+  it('POST /copilot/chat lets a plan with AI, and the info request, through', async () => {
+    // no AI key here, so "through" means the 503 that follows the plan check
+    for (const allowed of [
+      chat({ method: 'agent/run' }, true),
+      chat({ method: 'info' }, false),
+    ]) {
+      await allowed.done;
+      expect(allowed.res.status).toHaveBeenCalledWith(503);
+    }
   });
 
   it('POST /posts/separate-posts', () => {
