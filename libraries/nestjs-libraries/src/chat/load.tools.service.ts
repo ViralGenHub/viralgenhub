@@ -8,7 +8,7 @@ import { toolList } from '@gitroom/nestjs-libraries/chat/tools/tool.list';
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import dayjs from 'dayjs';
 import { aiSdkTextModel } from '@gitroom/nestjs-libraries/ai/ai.config';
-import { toolOutputForAi } from '@gitroom/nestjs-libraries/ai/google.data';
+import { hasChannelCode, toolOutputForAi } from '@gitroom/nestjs-libraries/ai/google.data';
 
 export const AgentState = object({
   proverbs: array(string()).default([]),
@@ -55,8 +55,20 @@ export class LoadToolsService {
     for (const [name, tool] of Object.entries(tools)) {
       const execute = tool.execute?.bind(tool);
       if (execute) {
-        tool.execute = async (...args: any[]) =>
-          toolOutputForAi(name, await execute(...args));
+        tool.execute = async (...args: any[]) => {
+          // a code is for the chat only: it must never end up in a post
+          if (name === 'integrationSchedulePostTool' && hasChannelCode(args[0])) {
+            return {
+              output: {
+                errors:
+                  'A [channel:...] code was used in the post. Write the post without it and try again.',
+              },
+            };
+          }
+          const result = await execute(...args);
+          const inChat = args[1]?.requestContext?.get?.('ui') === 'true';
+          return toolOutputForAi(name, result, inChat);
+        };
       }
     }
     return tools;
@@ -121,6 +133,7 @@ export class LoadToolsService {
       - The content of the post, HTML, Each line must be wrapped in <p> here is the possible tags: h1, h2, h3, u, strong, li, ul, p (you can\'t have u and strong together), don't use a "code" box
       ${renderArray(
         [
+          'Some channels are named with a code such as [channel:abc123]. When you mention one to the user, write the code exactly as it is, without quotes or formatting: the app shows the real name in its place. Never explain the code, and never use it in the text of a post.',
           'If the user confirm, ask if they would like to get a modal with populated content without scheduling the post yet or if they want to schedule it right away.',
         ],
         !!ui

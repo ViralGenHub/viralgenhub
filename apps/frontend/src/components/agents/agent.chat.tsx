@@ -35,7 +35,15 @@ import {
 } from '@copilotkit/runtime-client-gql';
 import { AddEditModal } from '@gitroom/frontend/components/new-launch/add.edit.modal';
 import dayjs from 'dayjs';
-import { isGoogleData } from '@gitroom/nestjs-libraries/ai/google.data';
+import {
+  channelMentions,
+  isGoogleData,
+  showChannelNames,
+} from '@gitroom/nestjs-libraries/ai/google.data';
+import {
+  AssistantMessageWithNames,
+  useChannels,
+} from '@gitroom/frontend/components/agents/channel.names';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { ExistingDataContextProvider } from '@gitroom/frontend/components/launches/helpers/use.existing.data';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
@@ -87,6 +95,7 @@ You can also use me as an MCP Server, check Settings >> API & MCP
 `),
             }}
             UserMessage={Message}
+            AssistantMessage={AssistantMessageWithNames}
             Input={NewInput}
           />
         </div>
@@ -191,6 +200,7 @@ const NewInput: FC<InputProps> = (props) => {
   const [media, setMedia] = useState([] as { path: string; id: string }[]);
   const [value, setValue] = useState('');
   const { properties } = useContext(PropertiesContext);
+  const channels = useChannels();
   return (
     <>
       <MediaPortal
@@ -202,6 +212,7 @@ const NewInput: FC<InputProps> = (props) => {
         {...props}
         onChange={setValue}
         onSend={(text) => {
+          const mentions = channelMentions(text, channels);
           const send = props.onSend(
             text +
               (media.length > 0
@@ -229,7 +240,14 @@ Use the following social media platforms: ${JSON.stringify(
       )}
 [--integrations--]`
     : ``
-}`
+}${
+                mentions.length
+                  ? `
+[--integrations--]
+Channels the user named in this message: ${mentions.join(', ')}
+[--integrations--]`
+                  : ''
+              }`
           );
           setValue('');
           setMedia([]);
@@ -312,6 +330,9 @@ export const Hooks: FC = () => {
   return null;
 };
 
+const escapeHtml = (name: string) =>
+  name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
 const OpenModal: FC<{
   respond: (value: any) => void;
   args: {
@@ -352,7 +373,7 @@ const OpenModal: FC<{
                 settings: integration.settings || {},
                 posts: integration.posts.map((p) => ({
                   approvedSubmitForOrder: 'NO',
-                  content: p.content,
+                  content: showChannelNames(p.content, properties, escapeHtml),
                   createdAt: new Date().toISOString(),
                   state: 'DRAFT',
                   id: makeId(10),
@@ -377,7 +398,7 @@ const OpenModal: FC<{
                   (p) => p.id === integration.integrationId
                 )}
                 onlyValues={integration.posts.map((p) => ({
-                  content: p.content,
+                  content: showChannelNames(p.content, properties, escapeHtml),
                   id: makeId(10),
                   settings: integration.settings || {},
                   image: p.attachments.map((a) => ({

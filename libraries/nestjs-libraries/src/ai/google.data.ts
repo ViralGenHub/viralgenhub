@@ -26,19 +26,57 @@ type Channel = {
   [key: string]: unknown;
 };
 
+// In the app's own chat the assistant knows such a channel only by this code.
+// The browser shows the real name in its place, so the user never sees the code
+// and the AI provider never sees the name.
+const channelCode = (id: string) => `[channel:${id}]`;
+const CODE = /\[channel:([\w-]+)\]/g;
+// the end of an answer that is still being written
+const UNFINISHED_CODE = /\[channel:[\w-]*$/;
+
+export const hasChannelCode = (value: unknown): boolean =>
+  (JSON.stringify(value) || '').includes('[channel:');
+
+export const showChannelNames = (
+  text: string,
+  channels: { id: string; name: string }[],
+  escape: (name: string) => string = (name) => name
+): string =>
+  text
+    .replace(CODE, (_code, id) => {
+      const name = channels.find((c) => c.id === id)?.name;
+      return name ? escape(name) : 'your channel';
+    })
+    .replace(UNFINISHED_CODE, '');
+
+// Tells the assistant which of its codes the user means when they type a name.
+export const channelMentions = (
+  text: string,
+  channels: { id: string; name: string; identifier: string }[]
+): string[] =>
+  channels
+    .filter(
+      (c) =>
+        isGoogleData(c.identifier) &&
+        !!c.name?.trim() &&
+        text.toLowerCase().includes(c.name.trim().toLowerCase())
+    )
+    .map((c) => channelCode(c.id));
+
 // The channel's name, handle and picture come from Google. A name the customer
-// typed in ViralGenHub does not. Several unnamed channels are numbered, so the
-// assistant can still tell them apart.
-export const channelsForAi = <T extends Channel>(channels: T[]): T[] => {
+// typed in ViralGenHub does not. Outside our chat nothing can turn a code back
+// into a name, so there unnamed channels are numbered instead.
+export const channelsForAi = <T extends Channel>(channels: T[], codes = false): T[] => {
   const seen: Record<string, number> = {};
   return channels.map((channel) => {
     if (!isGoogleData(channel.platform)) {
       return channel;
     }
     const n = (seen[channel.platform] = (seen[channel.platform] || 0) + 1);
+    const hidden = codes ? channelCode(channel.id) : `${label(channel.platform)} ${n}`;
     return {
       ...channel,
-      name: channel.nameIsCustom ? channel.name : `${label(channel.platform)} ${n}`,
+      name: channel.nameIsCustom ? channel.name : hidden,
       picture: '/no-picture.jpg',
       display: undefined,
     };
@@ -47,10 +85,10 @@ export const channelsForAi = <T extends Channel>(channels: T[]): T[] => {
 
 // What our own assistant may read from a tool. Assistants the customer connects
 // themselves (MCP, API) are not passed through here.
-export const toolOutputForAi = (tool: string, result: any): any => {
+export const toolOutputForAi = (tool: string, result: any, codes = false): any => {
   const output = result?.output;
   if (tool === 'integrationList' && Array.isArray(output)) {
-    return { ...result, output: channelsForAi(output) };
+    return { ...result, output: channelsForAi(output, codes) };
   }
   if (tool === 'postsListTool' && Array.isArray(output?.posts)) {
     return {
@@ -59,7 +97,13 @@ export const toolOutputForAi = (tool: string, result: any): any => {
         ...output,
         posts: output.posts.map((post: any) =>
           isGoogleData(post.platform)
-            ? { ...post, integrationName: label(post.platform) }
+            ? {
+                ...post,
+                integrationName:
+                  codes && post.integrationId
+                    ? channelCode(post.integrationId)
+                    : label(post.platform),
+              }
             : post
         ),
       },

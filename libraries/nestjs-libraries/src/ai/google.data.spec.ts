@@ -1,4 +1,10 @@
-import { channelLabel, isGoogleData, toolOutputForAi } from './google.data';
+import {
+  channelLabel,
+  channelMentions,
+  isGoogleData,
+  showChannelNames,
+  toolOutputForAi,
+} from './google.data';
 
 const list = (...channels: any[]) => toolOutputForAi('integrationList', { output: channels }).output;
 
@@ -48,6 +54,33 @@ describe('Google and YouTube data stays out of our AI provider', () => {
   it('names a YouTube channel only by its platform in error messages', () => {
     expect(channelLabel('youtube', 'Secret')).toBe('YouTube channel');
     expect(channelLabel('tiktok', 'Me')).toBe('Me');
+  });
+
+  describe('in our own chat', () => {
+    const channels = [
+      { id: 'a1', name: 'Secret', identifier: 'youtube' },
+      { id: 'b2', name: 'Secret', identifier: 'tiktok' },
+    ];
+
+    it('gives the assistant a code, and the user the real name', () => {
+      const [yt] = toolOutputForAi(
+        'integrationList',
+        { output: [{ id: 'a1', name: 'Secret', platform: 'youtube' }] },
+        true
+      ).output;
+      expect(yt.name).toBe('[channel:a1]');
+      expect(showChannelNames(`Post to ${yt.name} at 10:00?`, channels)).toBe('Post to Secret at 10:00?');
+    });
+
+    it('never shows a code: unknown channel, or an answer still being written', () => {
+      expect(showChannelNames('On [channel:zz].', channels)).toBe('On your channel.');
+      expect(showChannelNames('On [channel:a', channels)).toBe('On ');
+    });
+
+    it('says which channel a typed name means, for Google channels only', () => {
+      expect(channelMentions('post this on secret please', channels)).toEqual(['[channel:a1]']);
+      expect(channelMentions('post this on TikTok', channels)).toEqual([]);
+    });
   });
 
   it('leaves every other answer alone', () => {

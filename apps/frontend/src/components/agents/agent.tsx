@@ -1,5 +1,7 @@
 'use client';
 
+import { showChannelNames } from '@gitroom/nestjs-libraries/ai/google.data';
+import { useChannels } from '@gitroom/frontend/components/agents/channel.names';
 import React, {
   createContext,
   FC,
@@ -252,6 +254,7 @@ const Threads: FC = () => {
     return (await fetch('/copilot/list')).json();
   }, []);
   const { id } = useParams<{ id: string }>();
+  const channels = useChannels();
 
   const { data } = useSWR('threads', threads);
 
@@ -300,7 +303,7 @@ const Threads: FC = () => {
               href={`/agents/${p.id}`}
               key={p.id}
             >
-              {p.title}
+              {showChannelNames(p.title || '', channels)}
             </Link>
           ))}
         </div>
