@@ -111,3 +111,30 @@ describe('a channel connection is bound to the browser that started it', () => {
     expect(authenticate).toHaveBeenCalled();
   });
 });
+
+describe('a failed sign-in is logged without credentials', () => {
+  it('keeps the message and status only', async () => {
+    delete process.env.NOT_SECURED;
+    ioRedis.data.clear();
+    ioRedis.data.set('login:s', 'verifier');
+    ioRedis.data.set('organization:s', 'org1');
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const { connect, authenticate } = build();
+    authenticate.mockRejectedValue(
+      Object.assign(new Error('400 for /token?code=SECRET1&x=1'), {
+        status: 400,
+        config: { headers: { Authorization: 'Bearer SECRET2' } },
+      })
+    );
+    await expect(connect(undefined, true)).rejects.toBeDefined();
+    const logged = JSON.stringify(
+      log.mock.calls.map((args) =>
+        args.map((a) => (a instanceof Error ? { ...a, m: a.message } : a))
+      )
+    );
+    expect(logged).toContain('Authentication failed for x');
+    expect(logged).toContain('400');
+    expect(logged).not.toMatch(/SECRET/);
+    log.mockRestore();
+  });
+});

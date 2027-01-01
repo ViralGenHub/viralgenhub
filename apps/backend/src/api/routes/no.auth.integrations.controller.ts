@@ -28,6 +28,18 @@ import { EarlyAccessService } from '@gitroom/nestjs-libraries/database/prisma/ea
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 
+// provider errors carry requests and responses, which hold codes and tokens:
+// only the message and status are logged
+const safeError = (err: any) => ({
+  message: String(err?.message ?? 'unknown error')
+    .replace(
+      /((?:access_token|refresh_token|client_secret|code|token)["']?\s*[=:]\s*["']?)[^&\s"',}]+/gi,
+      '$1***'
+    )
+    .slice(0, 500),
+  status: err?.response?.status ?? err?.status,
+});
+
 @ApiTags('Integrations')
 @Controller('/integrations')
 export class NoAuthIntegrationsController {
@@ -216,7 +228,7 @@ export class NoAuthIntegrationsController {
           });
         }
 
-        console.log(`Authentication failed for ${integration}:`, err);
+        console.log(`Authentication failed for ${integration}:`, safeError(err));
         return res({
           error: 'Authentication failed',
           accessToken: '',
@@ -314,7 +326,7 @@ export class NoAuthIntegrationsController {
     this._refreshIntegrationService
       .startRefreshWorkflow(org.id, createUpdate.id, integrationProvider)
       .catch((err) => {
-        console.log(err);
+        console.log(safeError(err));
       });
 
     // Fetch pages if this is a two-step provider and not a refresh
@@ -334,7 +346,7 @@ export class NoAuthIntegrationsController {
           pages = await integrationProvider[fetchMethod](accessToken);
         }
       } catch (err) {
-        console.log('Failed to fetch pages:', err);
+        console.log('Failed to fetch pages:', safeError(err));
       }
     }
 
