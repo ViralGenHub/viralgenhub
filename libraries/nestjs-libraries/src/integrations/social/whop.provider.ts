@@ -10,6 +10,7 @@ import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id'
 import { timer } from '@gitroom/helpers/utils/timer';
 import {
   BadBody,
+  RefreshToken,
   SocialAbstract,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { WhopDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/whop.dto';
@@ -36,11 +37,14 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
   }
 
   override handleErrors(
-    body: string
+    body: string,
+    status?: number
   ):
     | { type: 'refresh-token' | 'bad-body'; value: string }
     | undefined {
-    if (body.includes('invalid_grant')) {
+    // The access token lasts about an hour. A 401 is an expired token whatever
+    // the body says, so it must never be read as a bad request below.
+    if (status === 401 || body.includes('invalid_grant')) {
       return {
         type: 'refresh-token' as const,
         value: 'Invalid token, please re-authenticate',
@@ -95,7 +99,8 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
       id: userInfo.sub,
       name: userInfo.name || userInfo.preferred_username || '',
       accessToken: response.access_token,
-      refreshToken: response.refresh_token,
+      // keep the stored one when Whop does not send a new one
+      refreshToken: response.refresh_token || refreshToken,
       expiresIn: response.expires_in || 3600,
       picture: userInfo.picture || '',
       username: userInfo.preferred_username || '',
@@ -175,13 +180,14 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
   @Tool({ description: 'Companies', dataSchema: [] })
   async companies(accessToken: string, params: any, id: string) {
     try {
-      const response = await fetch(
+      const response = await this.fetch(
         'https://api.whop.com/api/v1/companies?first=50',
         {
           headers: {
             Authorization: `Bearer ${accessToken}`,
           },
-        }
+        },
+        this.identifier
       );
 
       const { data } = await response.json();
@@ -190,7 +196,11 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
         id: company.id,
         name: company.title,
       }));
-    } catch {
+    } catch (err) {
+      // the caller renews the token and asks again
+      if (err instanceof RefreshToken) {
+        throw err;
+      }
       return [];
     }
   }
@@ -200,13 +210,14 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
     try {
       if (!params?.id) return [];
 
-      const response = await fetch(
+      const response = await this.fetch(
         `https://api.whop.com/api/v1/forums?company_id=${params.id}&first=50`,
         {
           headers: {
             Authorization: `Bearer ${accessToken}`,
           },
-        }
+        },
+        this.identifier
       );
 
       const { data } = await response.json();
@@ -215,7 +226,11 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
         id: forum.experience?.id || forum.id,
         name: forum.experience?.name || forum.id,
       }));
-    } catch {
+    } catch (err) {
+      // the caller renews the token and asks again
+      if (err instanceof RefreshToken) {
+        throw err;
+      }
       return [];
     }
   }
